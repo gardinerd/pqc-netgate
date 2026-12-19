@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the connection itself looks like.
+
+[[rules]]
+id = 100100
+phase = "server_hello"
+description = "The handshake negotiated a post-quantum key exchange"
+severity = "info"
+tags = ["PQC", "CONNECTION"]
+score = 0
+
+[rules.action]
+action = "audit"
+
+[rules.match]
+server_group = { is_post_quantum = true }
+
+[[rules]]
+id = 100150
+phase = "server_hello"
+description = "An endpoint that was pinned as post-quantum capable answered classically"
+severity = "critical"
+tags = ["DOWNGRADE", "CONNECTION"]
+score = 50
+
+[rules.action]
+action = "audit"
+message = "A pinned endpoint answered with classical cryptography"
+
+[rules.match]
+posture = { equals = "PINNED_DOWNGRADE" }
+
+[[rules]]
+id = 100160
+phase = "client_hello"
+description = "A client offered only classical cryptography to an endpoint that was pinned as post-quantum capable"
+severity = "critical"
+tags = ["DOWNGRADE", "CONNECTION"]
+score = 50
+
+[rules.action]
+action = "audit"
+message = "A classical-only handshake was attempted with a pinned endpoint"
+
+[rules.match]
+posture = { equals = "PINNED_DOWNGRADE" }

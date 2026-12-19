@@ -1,0 +1,16 @@
+flowchart TD
+  Q["Netfilter queue 4200"] --> E{"Engine worker"}
+
+  E -->|"queue is full"| S1["Accept the packet<br/>counter flows_shed"]
+  E -->|"no answer within the timeout"| S2["Accept the packet<br/>counter flows_shed"]
+  E -->|"a worker panics"| S3["Accept the packet<br/>counter flows_allowed"]
+
+  S1 --> K["The handshake continues"]
+  S2 --> K
+  S3 --> K
+
+  Q -. "the daemon is killed or hangs" .-> K
+  T["Telemetry writer"] -. "the disk is slow and the queue is full" .-> D["The oldest event is dropped<br/>counter events_dropped"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

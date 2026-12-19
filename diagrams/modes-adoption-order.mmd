@@ -1,0 +1,6 @@
+flowchart LR
+  A["Audit mode<br/>records everything, blocks nothing"] --> B["Ratchet mode<br/>blocks a downgrade against an endpoint that already did post-quantum"]
+  B --> C["Enforce mode<br/>requires a post-quantum key exchange in the chosen zones"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

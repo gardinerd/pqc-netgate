@@ -1,0 +1,9 @@
+flowchart TD
+  pkg["pqc-netgate.pkg"] --> install["installer -pkg installs the binary and the launchd job"]
+  install --> job["launchd job com.fractalsqlabs.pqc-netgate<br/>starts the daemon at load and restarts it"]
+  job --> run["The daemon runs with the in-memory interceptor<br/>because interception is not implemented on macOS yet"]
+  run --> report["Report, ratchet list and CBOM export<br/>reflect only what the daemon has seen"]
+  probe["pqc-netgate probe host:port"] -. "works on every host" .-> endpoint["An external endpoint"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

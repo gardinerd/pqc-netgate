@@ -1,0 +1,39 @@
+flowchart LR
+  subgraph OS["Operating system boundary"]
+    Nft["nftables table inet pqc_netgate"]
+    Q["netfilter queue 4200"]
+  end
+
+  subgraph Daemon["pqc-netgate daemon"]
+    I["Interceptor"]
+    E["Engine"]
+    P["Policy store"]
+    R["Ratchet store"]
+    T["Telemetry writer"]
+    C["CBOM collector"]
+    Ctl["Control plane"]
+  end
+
+  Proc["Process attribution<br/>internal/procinfo"]
+  Cbom["CycloneDX 1.6 document"]
+  Events["events.jsonl"]
+  Cli["pqc-netgate command line"]
+  Agent["MCP server"]
+
+  Nft --> Q --> I
+  I --> E
+  P --> E
+  R --> E
+  E --> T
+  T --> Events
+  T --> C
+  C --> Cbom
+  Cli <--> Ctl
+  Agent <--> Ctl
+  Ctl --> P
+  Ctl --> R
+  Ctl --> C
+  Proc -. "resolves a local address to a PID and a unit" .-> E
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

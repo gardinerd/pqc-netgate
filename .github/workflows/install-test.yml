@@ -1,0 +1,337 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# Install the packages the release builds on clean systems and check what an
+# installation leaves behind: the files, the account the MCP server runs as,
+# the units and the service, and a policy that passes its own check. The
+# packages are built here the way releases.yml builds them.
+name: install-test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "packaging/**"
+      - "examples/**"
+      - "cmd/**"
+      - "internal/interceptor/darwin/**"
+      - ".github/workflows/install-test.yml"
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "examples/**"
+      - "cmd/**"
+      - "internal/interceptor/darwin/**"
+      - ".github/workflows/install-test.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.24"
+  # A version that no release uses, so that a leftover package is never
+  # mistaken for a released one.
+  TEST_VERSION: "0.0.0"
+
+jobs:
+  linux-packages:
+    name: build the rpm and the deb
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Build the daemon and the packages
+        shell: bash
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags mcp -trimpath -ldflags "-s -w" \
+            -o dist/pqc-netgate ./cmd/pqc-netgate
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          sed -e "s|^arch: .*|arch: amd64|" \
+              -e "s|^version: .*|version: ${TEST_VERSION}|" \
+              packaging/linux/nfpm.yaml > dist/nfpm.yaml
+          nfpm package --config dist/nfpm.yaml --packager rpm --target dist/pqc-netgate.rpm
+          nfpm package --config dist/nfpm.yaml --packager deb --target dist/pqc-netgate.deb
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: install-test-linux
+          path: |
+            dist/pqc-netgate.rpm
+            dist/pqc-netgate.deb
+            dist/pqc-netgate
+          retention-days: 1
+
+  # A container has no service manager, so what is checked here is what the
+  # package puts on disk and the account its script creates. The unit and the
+  # service are checked on the host below.
+  linux-containers:
+    name: install on ${{ matrix.image }}
+    needs: linux-packages
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            kind: deb
+          - image: debian:12
+            kind: deb
+          - image: rockylinux:9
+            kind: rpm
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download the packages
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: install-test-linux
+          path: dist
+
+      - name: Install the package and check what it left
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          docker run --rm -v "$PWD/dist:/pkg:ro" -v "$PWD/tests/install-check.sh:/check.sh:ro" \
+            "$IMAGE" sh -c '
+              set -e
+              if [ "'"$KIND"'" = deb ]; then
+                apt-get update -qq
+                DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /pkg/pqc-netgate.deb
+              else
+                dnf install -y -q --nobest /pkg/pqc-netgate.rpm
+              fi
+              sh /check.sh linux
+            '
+
+  # The runner has systemd, so the daemon unit can be seen enabled and the MCP
+  # unit can be seen installed and left alone.
+  linux-host:
+    name: install on the runner
+    needs: linux-packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download the packages
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: install-test-linux
+          path: dist
+
+      - name: Install the package
+        shell: bash
+        run: sudo apt-get install -y -qq ./dist/pqc-netgate.deb
+
+      - name: Check the files and the account
+        shell: bash
+        run: sh tests/install-check.sh linux
+
+      - name: Check the units
+        shell: bash
+        run: |
+          fail=0
+          if [ "$(systemctl is-enabled pqc-netgate.service)" != enabled ]; then
+            echo "the daemon unit is not enabled" >&2; fail=1
+          fi
+          # The MCP server is bundled and off until someone turns it on.
+          if systemctl is-enabled --quiet pqc-netgate-mcp.service; then
+            echo "the MCP unit is enabled by the package" >&2; fail=1
+          fi
+          if systemctl is-active --quiet pqc-netgate-mcp.service; then
+            echo "the MCP unit is running after the install" >&2; fail=1
+          fi
+          systemctl cat pqc-netgate-mcp.service | grep -q 'User=pqc-netgate' \
+            || { echo "the MCP unit does not run as the pqc-netgate account" >&2; fail=1; }
+          if ss -ltn | grep -q ':8765 '; then
+            echo "something listens on the MCP port after the install" >&2; fail=1
+          fi
+          exit "$fail"
+
+      - name: Take the package out again
+        shell: bash
+        run: |
+          sudo apt-get remove -y -qq pqc-netgate
+          test ! -e /usr/bin/pqc-netgate
+          test -e /etc/pqc-netgate/policy.toml || echo "the policy was removed with the package"
+
+  windows:
+    name: install on windows
+    runs-on: windows-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Install the installer tool
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Build the installer
+        shell: bash
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags mcp -trimpath -ldflags "-s -w" \
+            -o dist/pqc-netgate.exe ./cmd/pqc-netgate
+          ./packaging/windows/windivert/fetch.sh packaging/windows/windivert
+          cp dist/pqc-netgate.exe packaging/windows/wix/pqc-netgate.exe
+          ( cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+              go build -trimpath -ldflags "-s -w -H=windowsgui" \
+                -o ../packaging/windows/wix/pqc-netgate-tray.exe . )
+          ( cd packaging/windows/wix \
+            && wix build -arch x64 -o ../../../dist/pqc-netgate.msi Package.wxs )
+
+      - name: Install the installer
+        shell: pwsh
+        run: |
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i', "$PWD\dist\pqc-netgate.msi", '/qn', '/norestart', '/l*v', "$PWD\dist\install.log"
+          if ($process.ExitCode -ne 0) {
+            Get-Content "$PWD\dist\install.log" -Tail 60
+            throw "msiexec exited with $($process.ExitCode)"
+          }
+
+      - name: Check what the installation left
+        shell: pwsh
+        run: |
+          $failed = $false
+          function Need($ok, $text) {
+            if (-not $ok) { Write-Host "MISSING: $text" -ForegroundColor Red; $script:failed = $true }
+            else { Write-Host "ok: $text" }
+          }
+          $bin = "$env:ProgramFiles\pqc-netgate"
+          $data = "$env:ProgramData\pqc-netgate"
+          Need (Test-Path "$bin\pqc-netgate.exe") "the program"
+          Need (Test-Path "$bin\WinDivert.dll") "the WinDivert library"
+          Need (Test-Path "$bin\WinDivert64.sys") "the WinDivert driver"
+          Need (Test-Path "$data\policy.toml") "the policy"
+          foreach ($name in 'audit-only', 'edr-linux', 'edr-windows') {
+            Need (Test-Path "$data\examples\$name.toml") "the example $name"
+          }
+          Need (Test-Path "$data\rules") "the rule files"
+          $service = Get-Service -Name pqc-netgate -ErrorAction SilentlyContinue
+          Need ($null -ne $service) "the service is registered"
+          if ($service) {
+            Need ($service.StartType -eq 'Automatic') "the service starts automatically"
+            $account = (Get-CimInstance Win32_Service -Filter "Name='pqc-netgate'").StartName
+            Write-Host "the service runs as $account"
+          }
+          $version = & "$bin\pqc-netgate.exe" version
+          Write-Host $version
+          Need ($LASTEXITCODE -eq 0) "the program runs"
+          foreach ($file in @("$data\policy.toml") + (Get-ChildItem "$data\examples" -Filter *.toml | ForEach-Object FullName)) {
+            & "$bin\pqc-netgate.exe" policy check --config $file
+            Need ($LASTEXITCODE -eq 0) "policy check passes on $file"
+          }
+          if ($failed) { exit 1 }
+
+      - name: Remove the installation
+        shell: pwsh
+        run: |
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/x', "$PWD\dist\pqc-netgate.msi", '/qn', '/norestart'
+          if ($process.ExitCode -ne 0) { throw "the removal exited with $($process.ExitCode)" }
+          if (Get-Service -Name pqc-netgate -ErrorAction SilentlyContinue) { throw "the service is still registered after the removal" }
+          if (Test-Path "$env:ProgramFiles\pqc-netgate\pqc-netgate.exe") { throw "the program is still there after the removal" }
+
+  macos:
+    name: install on macos
+    runs-on: macos-15
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Build the package
+        shell: bash
+        run: |
+          mkdir -p dist/stage/usr/local/bin dist/stage/etc/pqc-netgate \
+                   dist/stage/Library/LaunchDaemons dist/stage/var/lib/pqc-netgate \
+                   dist/pkg/scripts
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -tags mcp -trimpath -ldflags "-s -w" \
+              -o "dist/pqc-netgate-${arch}" ./cmd/pqc-netgate
+          done
+          lipo -create -output dist/stage/usr/local/bin/pqc-netgate dist/pqc-netgate-amd64 dist/pqc-netgate-arm64
+          cp packaging/policy.toml dist/stage/etc/pqc-netgate/policy.toml
+          cp packaging/macos/com.fractalsqlabs.pqc-netgate.plist dist/stage/Library/LaunchDaemons/
+          cp packaging/macos/postinstall.sh dist/pkg/scripts/postinstall
+          chmod 0755 dist/pkg/scripts/postinstall
+          sed -e "s|version=\"0\.1\.0\"|version=\"${TEST_VERSION}\"|" \
+              packaging/macos/Distribution.xml > dist/pkg/Distribution.xml
+          pkgbuild --root dist/stage --scripts dist/pkg/scripts \
+            --identifier com.fractalsqlabs.pqc-netgate.component \
+            --version "${TEST_VERSION}" --install-location / dist/pkg/component.pkg
+          productbuild --distribution dist/pkg/Distribution.xml \
+            --package-path dist/pkg dist/pqc-netgate.pkg
+
+      - name: Install the package
+        shell: bash
+        run: sudo installer -pkg dist/pqc-netgate.pkg -target /
+
+      - name: Check what the installation left
+        shell: bash
+        run: sh tests/install-check.sh macos
+
+      # The launch daemon is running as root after the install. It reads
+      # copies of the packets, so a real HTTPS connection has to show up in
+      # its report, and it has to say that it cannot refuse one.
+      - name: Check that the daemon sees a real connection
+        shell: bash
+        run: |
+          socket=/var/run/pqc-netgate/control.sock
+          for attempt in $(seq 1 30); do
+            [ -S "$socket" ] && break
+            sleep 1
+          done
+          if [ ! -S "$socket" ]; then
+            echo "the daemon never opened its control socket" >&2
+            sudo launchctl print system/com.fractalsqlabs.pqc-netgate || true
+            sudo log show --last 5m --predicate 'process == "pqc-netgate"' 2>/dev/null | tail -40 || true
+            exit 1
+          fi
+          sudo pqc-netgate doctor --control-socket "$socket" | tee doctor.txt
+          grep -q 'enforcement:    none' doctor.txt || { echo "doctor does not say that nothing is refused" >&2; exit 1; }
+          grep -q 'packet capture' doctor.txt || { echo "doctor does not name the capture" >&2; exit 1; }
+          seen=0
+          for attempt in 1 2 3; do
+            curl -fsS -o /dev/null --max-time 20 https://example.com/ || true
+            sleep 3
+            if sudo pqc-netgate report --since 10m --group-by sni --control-socket "$socket" | tee report.txt | grep -q 'example.com'; then
+              seen=1
+              break
+            fi
+          done
+          if [ "$seen" != 1 ]; then
+            echo "the daemon did not see the connection to example.com" >&2
+            sudo pqc-netgate stats --control-socket "$socket" || true
+            exit 1
+          fi

@@ -1,0 +1,10 @@
+# Enforce mode, with alerts sent to a webhook and server names hashed in the log.
+mode = "enforce"
+
+[logging]
+events = "blocked"
+hostnames = "hashed"
+
+[alerts]
+on = ["refused"]
+webhook = "http://127.0.0.1:9999/hook"

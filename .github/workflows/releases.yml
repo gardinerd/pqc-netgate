@@ -1,0 +1,541 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build the packages for a release and publish them on a tag.
+#
+# The packages are:
+#   .rpm and .deb    for Linux, on x86_64, aarch64, ppc64le and s390x
+#   .msi             for Windows, on x64 and arm64
+#   .pkg             for macOS 15 and later, universal
+#   SHA256SUMS.txt   for every artifact
+#   sbom.cdx.json    the CycloneDX bill of materials of the shipped binaries
+#
+# The package definitions come from the packaging directory of the repository.
+name: releases
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+# Only the publishing job writes to the repository.
+permissions:
+  contents: read
+
+# A release is never cancelled half way through by a second push.
+concurrency:
+  group: releases-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.24"
+
+jobs:
+  linux:
+    name: linux packages (${{ matrix.go_arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - go_arch: amd64
+            runner: ubuntu-latest
+            pkg_arch: amd64
+            native: true
+          - go_arch: arm64
+            runner: ubuntu-24.04-arm
+            pkg_arch: arm64
+            native: true
+          - go_arch: ppc64le
+            runner: ubuntu-latest
+            pkg_arch: ppc64le
+            native: false
+          - go_arch: s390x
+            runner: ubuntu-latest
+            pkg_arch: s390x
+            native: false
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      # The test suite runs where the runner has the architecture of the
+      # package. The ppc64le and s390x legs are build only: the race detector
+      # needs a native C toolchain for the target architecture, and emulating
+      # those two is slow enough that the job would spend most of its time
+      # waiting, so the legs build and package and leave the test suite to the
+      # architectures that can run it.
+      - name: Run the build and test gates
+        if: matrix.native
+        shell: bash
+        run: ./build_test.sh --gate 01,02,03,04,05,06,07,08
+
+      - name: Build the daemon
+        shell: bash
+        env:
+          ARCH: ${{ matrix.go_arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -tags mcp -trimpath -buildvcs=true \
+            -ldflags "-s -w" \
+            -o dist/pqc-netgate ./cmd/pqc-netgate
+          cp dist/pqc-netgate "dist/pqc-netgate-${version}-linux-${ARCH}"
+
+      - name: Check the build metadata
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          commit="$(git rev-parse HEAD)"
+          metadata="$(go version -m dist/pqc-netgate)"
+          echo "$metadata"
+          if ! echo "$metadata" | grep -q "vcs.revision=${commit}"; then
+            echo "the build metadata does not carry the commit" >&2
+            exit 1
+          fi
+          if ! echo "$metadata" | grep -q "github.com/gardinerd/pqc-netgate[[:space:]]*v${version}"; then
+            echo "the build metadata does not carry the version" >&2
+            exit 1
+          fi
+
+      - name: Install the packager
+        shell: bash
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+
+      - name: Build the rpm and the deb
+        shell: bash
+        env:
+          ARCH: ${{ matrix.pkg_arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # The package definition comes from the repository. The version and
+          # the architecture are the two things that change from one release
+          # to the next, and the sources are written out in full so that the
+          # definition does not depend on where it is read from. The packager
+          # is told the architecture and names the package the way its own
+          # format does.
+          sed -e "s|^arch: .*|arch: ${ARCH}|" \
+              -e "s|^version: .*|version: ${version}|" \
+              -e "s|src: ./dist/pqc-netgate|src: ${PWD}/dist/pqc-netgate|" \
+              -e "s|src: ./packaging/linux/pqc-netgate.service|src: ${PWD}/packaging/linux/pqc-netgate.service|" \
+              -e "s|src: ./packaging/policy.toml|src: ${PWD}/packaging/policy.toml|" \
+              packaging/linux/nfpm.yaml > dist/nfpm.yaml
+          nfpm package --config dist/nfpm.yaml --packager rpm \
+            --target "dist/pqc-netgate_${version}_linux_${ARCH}.rpm"
+          nfpm package --config dist/nfpm.yaml --packager deb \
+            --target "dist/pqc-netgate_${version}_${ARCH}.deb"
+
+      - name: Build the tarball
+        shell: bash
+        env:
+          ARCH: ${{ matrix.go_arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/tarball
+          cp dist/pqc-netgate LICENSE README.md dist/tarball/
+          cp -r examples dist/tarball/examples
+          tar -czf "dist/pqc-netgate_${version}_linux_${ARCH}.tar.gz" -C dist/tarball pqc-netgate LICENSE README.md examples
+          rm -rf dist/tarball
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: pkg-linux-${{ matrix.go_arch }}
+          path: |
+            dist/*.rpm
+            dist/*.deb
+            dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: bin-linux-${{ matrix.go_arch }}
+          path: dist/pqc-netgate-*
+          if-no-files-found: error
+
+  windows:
+    name: windows packages (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            msi_arch: x64
+            native: true
+          - arch: arm64
+            msi_arch: arm64
+            native: false
+    runs-on: windows-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      # The race detector needs a C compiler, because the race runtime is
+      # written in C. The Windows images ship one, and it is named here so
+      # that the step fails plainly when the image changes rather than
+      # leaving the race detector to fail with a message about cgo.
+      - name: Make the C compiler reachable on Windows
+        shell: bash
+        run: |
+          for directory in "C:/mingw64/bin" "C:/msys64/mingw64/bin"; do
+            if [ -x "$directory/gcc.exe" ]; then
+              echo "$directory" >> "$GITHUB_PATH"
+              echo "the C compiler is at $directory"
+              exit 0
+            fi
+          done
+          echo "the Windows image has no C compiler in a place the race detector can use" >&2
+          exit 1
+
+      # The test suite runs where the runner has the architecture of the
+      # package. The arm64 leg is cross compiled, because the race detector
+      # needs a native C toolchain for the target architecture and emulating
+      # it is slow enough that the job would spend most of its time waiting.
+      - name: Run the build and test gates
+        if: matrix.native
+        shell: bash
+        run: pwsh -NoProfile -File ./build_test.ps1 -Gate 01,02,03,04,05,06,07,08
+
+      - name: Build the daemon
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=windows GOARCH="$ARCH" go build -tags mcp -trimpath -buildvcs=true \
+            -ldflags "-s -w" \
+            -o dist/pqc-netgate.exe ./cmd/pqc-netgate
+          cp dist/pqc-netgate.exe "dist/pqc-netgate-${version}-windows-${ARCH}.exe"
+
+      - name: Check the build metadata
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          commit="$(git rev-parse HEAD)"
+          metadata="$(go version -m dist/pqc-netgate.exe)"
+          echo "$metadata"
+          if ! echo "$metadata" | grep -q "vcs.revision=${commit}"; then
+            echo "the build metadata does not carry the commit" >&2
+            exit 1
+          fi
+          if ! echo "$metadata" | grep -q "github.com/gardinerd/pqc-netgate[[:space:]]*v${version}"; then
+            echo "the build metadata does not carry the version" >&2
+            exit 1
+          fi
+
+      - name: Install the installer tool
+        shell: bash
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      # The WinDivert library and the signed driver it installs. The daemon
+      # loads the library from its own directory, so the files are staged
+      # next to the binary before the package is built.
+      - name: Stage the WinDivert library and driver
+        shell: bash
+        run: |
+          ./packaging/windows/windivert/fetch.sh packaging/windows/windivert
+
+      - name: Build the installer
+        shell: bash
+        env:
+          MSI_ARCH: ${{ matrix.msi_arch }}
+          MSI_GOARCH: ${{ matrix.arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          msi_version="$(echo "$version" | cut -d- -f1)"
+          # The installer definition comes from the repository. It looks for
+          # the binary next to itself and for the policy in the packaging
+          # directory, so the build runs from the directory the definition
+          # lives in. The version in the definition is the one from the tag.
+          cp dist/pqc-netgate.exe packaging/windows/wix/pqc-netgate.exe
+          ( cd desktop && GOOS=windows GOARCH="$MSI_GOARCH" CGO_ENABLED=0 \
+              go build -trimpath -ldflags "-s -w -H=windowsgui" \
+                -o ../packaging/windows/wix/pqc-netgate-tray.exe . )
+          sed "s|Version=\"0\.1\.0\"|Version=\"${msi_version}\"|" \
+              packaging/windows/wix/Package.wxs > packaging/windows/wix/Package.release.wxs
+          ( cd packaging/windows/wix \
+            && wix build -arch "$MSI_ARCH" \
+                 -o "pqc-netgate-${version}-${MSI_ARCH}.msi" \
+                 Package.release.wxs )
+          mv packaging/windows/wix/pqc-netgate-*.msi dist/
+
+      - name: Build the archive
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/archive
+          cp dist/pqc-netgate.exe LICENSE README.md dist/archive/
+          cp -r examples dist/archive/examples
+          # The library and the driver travel with the binary, because the
+          # daemon loads the library from its own directory.
+          cp packaging/windows/windivert/WinDivert.dll \
+             packaging/windows/windivert/WinDivert64.sys \
+             packaging/windows/windivert/WinDivert-LICENSE dist/archive/
+          pwsh -NoProfile -Command "Compress-Archive -Path 'dist/archive/*' -DestinationPath 'dist/pqc-netgate_${version}_windows_${ARCH}.zip'"
+          rm -rf dist/archive
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: pkg-windows-${{ matrix.arch }}
+          path: |
+            dist/*.msi
+            dist/*.zip
+          if-no-files-found: error
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: bin-windows-${{ matrix.arch }}
+          path: dist/pqc-netgate-*.exe
+          if-no-files-found: error
+
+  macos:
+    name: macos package
+    runs-on: macos-15
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      # The tests that open the packet capture devices skip themselves when
+      # the devices are closed to them. The runner is discarded after the job.
+      - name: Let the tests read the capture devices
+        shell: bash
+        run: sudo chmod o+rw /dev/bpf*
+
+      - name: Run the build and test gates
+        shell: bash
+        run: ./build_test.sh --gate 01,02,03,04,05,06,07,08
+
+      - name: Build the daemon
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -tags mcp -trimpath -buildvcs=true \
+              -ldflags "-s -w" \
+              -o "dist/pqc-netgate-${arch}" ./cmd/pqc-netgate
+          done
+          lipo -create -output dist/pqc-netgate dist/pqc-netgate-amd64 dist/pqc-netgate-arm64
+          rm -f dist/pqc-netgate-amd64 dist/pqc-netgate-arm64
+          cp dist/pqc-netgate "dist/pqc-netgate-${version}-darwin-universal"
+
+      - name: Check the build metadata
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          commit="$(git rev-parse HEAD)"
+          metadata="$(go version -m dist/pqc-netgate)"
+          echo "$metadata"
+          if ! echo "$metadata" | grep -q "vcs.revision=${commit}"; then
+            echo "the build metadata does not carry the commit" >&2
+            exit 1
+          fi
+          if ! echo "$metadata" | grep -q "github.com/gardinerd/pqc-netgate[[:space:]]*v${version}"; then
+            echo "the build metadata does not carry the version" >&2
+            exit 1
+          fi
+
+      - name: Build the installer package
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # The component package, the launchd job, the postinstall script and
+          # the distribution all come from the repository. The payload is
+          # staged first, and the component package carries the identifier
+          # that the distribution refers to.
+          mkdir -p dist/stage/usr/local/bin dist/stage/etc/pqc-netgate \
+                   dist/stage/Library/LaunchDaemons dist/stage/var/lib/pqc-netgate \
+                   dist/pkg/scripts
+          cp dist/pqc-netgate dist/stage/usr/local/bin/pqc-netgate
+          cp packaging/policy.toml dist/stage/etc/pqc-netgate/policy.toml
+          cp packaging/macos/com.fractalsqlabs.pqc-netgate.plist \
+             dist/stage/Library/LaunchDaemons/com.fractalsqlabs.pqc-netgate.plist
+          cp packaging/macos/postinstall.sh dist/pkg/scripts/postinstall
+          chmod 0755 dist/pkg/scripts/postinstall
+          sed -e "s|version=\"0\.1\.0\"|version=\"${version}\"|" \
+              packaging/macos/Distribution.xml > dist/pkg/Distribution.xml
+          pkgbuild --root dist/stage \
+            --scripts dist/pkg/scripts \
+            --identifier com.fractalsqlabs.pqc-netgate.component \
+            --version "${version}" \
+            --install-location / \
+            dist/pkg/component.pkg
+          productbuild --distribution dist/pkg/Distribution.xml \
+            --package-path dist/pkg \
+            "dist/pqc-netgate-${version}-macos15-universal.pkg"
+
+      - name: Build the tarball
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/tarball
+          cp dist/pqc-netgate LICENSE README.md dist/tarball/
+          tar -czf "dist/pqc-netgate_${version}_darwin_universal.tar.gz" -C dist/tarball pqc-netgate LICENSE README.md
+          rm -rf dist/tarball
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: pkg-macos-universal
+          path: |
+            dist/*.pkg
+            dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: bin-macos-universal
+          path: dist/pqc-netgate-*
+          if-no-files-found: error
+
+  sbom:
+    name: bill of materials
+    runs-on: ubuntu-latest
+    needs:
+      - linux
+      - windows
+      - macos
+    steps:
+      - name: Download the shipped binaries
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: bin-*
+          path: out
+
+      - name: Install the bill of materials tool
+        shell: bash
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/v1.20.0/install.sh \
+            | sh -s -- -b /usr/local/bin v1.20.0
+          syft version
+
+      - name: Write the CycloneDX bill of materials
+        shell: bash
+        run: syft dir:out -o cyclonedx-json=sbom.cdx.json
+
+      - name: Upload the bill of materials
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: pkg-sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+
+  publish:
+    name: publish the release
+    runs-on: ubuntu-latest
+    needs:
+      - linux
+      - windows
+      - macos
+      - sbom
+    permissions:
+      contents: write
+    steps:
+      # The lock check below builds the command from the source and compares
+      # the locks it writes with the ones that are committed, so the job needs
+      # the source and the toolchain that builds it.
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Download every artifact
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: pkg-*
+          path: out
+
+      # The MCP server checks its locks at start-up, so a release whose
+      # locks do not match the tool table would ship a server that refuses
+      # to run. The locks are regenerated here and compared with the ones
+      # that are committed.
+      - name: Check the MCP server's locks
+        shell: bash
+        run: |
+          go build -tags mcp -o dist/pqc-netgate ./cmd/pqc-netgate
+          mkdir -p locks
+          (cd locks && ../dist/pqc-netgate mcp --write-schema-lock)
+          (cd locks && ../dist/pqc-netgate mcp --write-safety-annotations-lock)
+          (cd locks && ../dist/pqc-netgate mcp --write-manifest)
+          for file in .mcp-schema-lock .mcp-safety-annotations-lock manifest.json; do
+            if ! diff -u "$file" "locks/$file"; then
+              echo "the committed $file does not match the tool table"
+              exit 1
+            fi
+          done
+
+      - name: Write the checksums
+        shell: bash
+        run: |
+          mkdir -p release
+          find out -type f -print0 | while IFS= read -r -d '' file; do
+            cp "$file" "release/$(basename "$file")"
+          done
+          cd release
+          ls -1 | grep -v '^SHA256SUMS.txt$' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attach the artifacts and the checksums to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd release
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber ./*
+          else
+            gh release create "$TAG" \
+              --title "pqc-netgate ${TAG}" \
+              --notes "The packages, the checksums and the bill of materials for ${TAG}." \
+              --verify-tag \
+              ./*
+          fi

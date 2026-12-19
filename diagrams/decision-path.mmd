@@ -1,0 +1,14 @@
+flowchart LR
+  App[Application] -->|TLS handshake| Net[Operating system boundary]
+  Net --> Parse[Parse the handshake]
+  Parse --> Classify[Classify the cryptography]
+  Classify --> Policy[Match the policy zones]
+  Policy -->|audit| Log[Record the event]
+  Policy -->|ratchet| Pin[Pin the endpoint]
+  Policy -->|enforce| Verdict[Accept, mark or block]
+  Verdict --> App
+  Log --> Report[Report and CBOM]
+  Pin --> Report
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

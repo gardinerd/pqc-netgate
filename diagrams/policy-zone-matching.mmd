@@ -1,0 +1,9 @@
+flowchart TD
+  F["A handshake on its way out"] --> Z1{"Does the first zone match?<br/>every criterion it states"}
+  Z1 -->|"yes"| A1["That zone's action decides"]
+  Z1 -->|"no"| Z2{"Does the second zone match?"}
+  Z2 -->|"yes"| A1
+  Z2 -->|"no"| A2["No zone matched, the global mode decides"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

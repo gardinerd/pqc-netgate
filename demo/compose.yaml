@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# The demo sandbox.
+#
+# The netgate service runs the daemon with the privileges it needs to
+# install its firewall rules. The traffic is generated from inside that
+# container, so that the handshakes cross the firewall the daemon owns.
+services:
+  netgate:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    image: pqc-netgate-demo:latest
+    container_name: pqc-netgate-demo
+    cap_add:
+      - NET_ADMIN
+      # The daemon reads the file system under /proc to attribute a
+      # connection to the program that opened it, and that needs the right to
+      # look at another process's descriptors.
+      - SYS_PTRACE
+    security_opt:
+      - no-new-privileges:false
+    volumes:
+      - ./policy.demo.toml:/etc/pqc-netgate/policy.toml:ro
+      - pqc_demo_state:/var/lib/pqc-netgate
+    command:
+      - daemon
+      - run
+      - --config
+      - /etc/pqc-netgate/policy.toml
+      - --state-dir
+      - /var/lib/pqc-netgate
+      - --control-socket
+      - /run/pqc-netgate/control.sock
+      - --rules
+      - /usr/share/pqc-netgate/rules
+      - --rules-lock
+      - /usr/share/pqc-netgate/.rules.lock
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pqc-netgate", "doctor"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  tls:
+    image: pqc-netgate-demo:latest
+    container_name: pqc-netgate-demo-tls
+    entrypoint: ["/usr/local/bin/tlsdemo"]
+    command: ["server"]
+    depends_on:
+      netgate:
+        condition: service_healthy
+
+volumes:
+  pqc_demo_state:

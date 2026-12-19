@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgbuild SYSTEM "file:///Library/Developer/CommandLineTools/usr/share/libpkgbuild/pkgbuild.dtd">
+<!--
+SPDX-FileCopyrightText: 2026 Daniel Gardiner
+SPDX-License-Identifier: Apache-2.0
+-->
+<pkgbuild identifier="com.fractalsqlabs.pqc-netgate.component"
+         version="1.0.0"
+         install-location="/">
+    <options>
+        <install-location path="/usr/local/bin"/>
+    </options>
+    <config>
+        <label>pqc-netgate</label>
+    </config>
+    <files>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0755"
+            path="/usr/local/bin/pqc-netgate"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/etc/pqc-netgate/policy.toml"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/Library/LaunchDaemons/com.fractalsqlabs.pqc-netgate.plist"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/rules/100-CONNECTION.toml"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/rules/200-KEY-EXCHANGE.toml"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/rules/300-CIPHER.toml"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/.rules.lock"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/.mcp-schema-lock"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/.mcp-safety-annotations-lock"/>
+        <file
+            owner="root"
+            group="wheel"
+            mode="0644"
+            path="/usr/local/share/pqc-netgate/manifest.json"/>
+    </files>
+    <directories>
+        <directory
+            owner="root"
+            group="wheel"
+            mode="0755"
+            path="/etc/pqc-netgate"/>
+        <directory
+            owner="root"
+            group="wheel"
+            mode="0700"
+            path="/var/lib/pqc-netgate"/>
+    </directories>
+    <scripts>
+        <postinstall script="postinstall.sh"/>
+    </scripts>
+</pkgbuild>

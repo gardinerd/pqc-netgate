@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!--
+  The macOS distribution for pqc-netgate.
+
+  The distribution carries one component package, which installs the daemon,
+  the policy and the launchd job, and which loads the job so that the daemon
+  starts with the installation. The component package is built from the
+  payload tree and the scripts tree, with the identifier
+  com.fractalsqlabs.pqc-netgate.component and the version 1.0.0, and this
+  distribution is then built around it, with the package path set to the
+  directory that holds it.
+
+  The component package installs:
+
+    /usr/local/bin/pqc-netgate
+    /etc/pqc-netgate/policy.toml
+    /var/lib/pqc-netgate
+    /Library/LaunchDaemons/com.fractalsqlabs.pqc-netgate.plist
+
+  The package is universal, and it installs on macOS 15 and later.
+-->
+<installer-gui-script minSpecVersion="2">
+    <title>pqc-netgate</title>
+    <organization>FractalSQL Labs</organization>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <product id="com.fractalsqlabs.pqc-netgate" version="1.0.0" minSystemVersion="15.0">
+        <title>pqc-netgate</title>
+        <options install-location="/"/>
+        <installation type="system">
+            <platform-check/>
+        </installation>
+        <package-ref id="com.fractalsqlabs.pqc-netgate.component"/>
+    </product>
+</installer-gui-script>

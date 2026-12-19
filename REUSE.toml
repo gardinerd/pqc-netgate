@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# REUSE annotations for the files that cannot carry an SPDX header of their
+# own. A rendered image has nowhere to put one, and a file that holds nothing
+# but a hash has no room for a comment.
+#
+# Every other file in this repository carries its own
+# `SPDX-FileCopyrightText` and `SPDX-License-Identifier` tags. See
+# CONTRIBUTING.md.
+
+version = 1
+SPDX-PackageName = "pqc-netgate"
+SPDX-PackageSupplier = "Daniel Gardiner"
+SPDX-PackageDownloadLocation = "https://github.com/gardinerd/pqc-netgate"
+
+# The banner image at the top of the README and the docs.
+[[annotations]]
+path = ["**/*.jpg"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Rendered diagrams. They are build artefacts of the Mermaid sources.
+[[annotations]]
+path = ["**/*.png"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The Mermaid sources carry their own tags, at the end of the file, because
+# the parser reads a diagram from its first line.
+[[annotations]]
+path = ["**/*.mmd"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The integrity locks hold a hash and nothing else.
+[[annotations]]
+path = [".mcp-schema-lock", ".mcp-safety-annotations-lock"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"
+
+# JSON has no comment syntax.
+[[annotations]]
+path = ["**/*.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The licence text itself.
+[[annotations]]
+path = ["internal/cbom/testdata/bom-1.6.schema.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "OWASP Foundation"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["LICENSE"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Daniel Gardiner"
+SPDX-License-Identifier = "Apache-2.0"

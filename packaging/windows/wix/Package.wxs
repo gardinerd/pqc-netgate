@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Daniel Gardiner
+SPDX-License-Identifier: Apache-2.0
+-->
+<!--
+  The Windows package for pqc-netgate.
+
+  It installs the daemon under Program Files, registers it as a service that
+  starts with the machine, and places the policy under ProgramData.
+
+  The package builds for both architectures the product supports. The
+  architecture comes from the build command, so the same source produces
+  either package:
+
+    wix build -arch x64   -o pqc-netgate-x64.msi   Package.wxs
+    wix build -arch arm64 -o pqc-netgate-arm64.msi Package.wxs
+
+  The binary and the policy are staged next to this file. The paths they come
+  from can be changed at build time with -dBinDir= and -dConfigDir=.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?define BinDir = "." ?>
+  <?define ConfigDir = "..\..\packaging" ?>
+  <?define WinDivertDir = "..\windivert" ?>
+
+  <Package
+    Name="pqc-netgate"
+    Manufacturer="FractalSQL Labs"
+    Version="1.0.0"
+    UpgradeCode="{EB27F4DD-5000-4ED8-92D4-ED1BF11748E3}"
+    Language="1033"
+    Compressed="yes"
+    InstallerVersion="500"
+    Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of pqc-netgate is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPCOMMENTS" Value="Post-quantum cryptography firewall, downgrade enforcer and CBOM sensor." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="pqc-netgate" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="pqc-netgate">
+        <Directory Id="RULESFOLDER" Name="rules" />
+        <Directory Id="EXAMPLESFOLDER" Name="examples" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductComponents">
+      <!--
+        The daemon and the service registration. The service runs the daemon
+        in the foreground, with the policy and the state under ProgramData.
+        The daemon creates the state directory itself when it starts.
+      -->
+      <Component Id="DaemonComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateExe"
+          Name="pqc-netgate.exe"
+          Source="$(var.BinDir)\pqc-netgate.exe"
+          KeyPath="yes" />
+        <ServiceInstall
+          Id="PqcNetgateServiceInstall"
+          Name="pqc-netgate"
+          DisplayName="pqc-netgate"
+          Description="Post-quantum cryptography firewall, downgrade enforcer and CBOM sensor"
+          Type="ownProcess"
+          Start="auto"
+          Account="LocalSystem"
+          ErrorControl="normal"
+          Vital="yes"
+          Arguments="daemon run --config &quot;C:\ProgramData\pqc-netgate\policy.toml&quot; --state-dir &quot;C:\ProgramData\pqc-netgate\state&quot;" />
+        <ServiceControl
+          Id="PqcNetgateServiceControl"
+          Name="pqc-netgate"
+          Start="install"
+          Stop="both"
+          Remove="uninstall"
+          Wait="yes" />
+        <ServiceConfig
+          Id="PqcNetgateServiceConfig"
+          FailureActionsWhen="nonCrash"
+          FailureActionsType="restart"
+          RestartServiceCount="3"
+          RestartServiceDelayInSeconds="5" />
+      </Component>
+
+      <!--
+        The policy. It stays behind when the package is removed, and an
+        upgrade never overwrites the one the operator has edited.
+      -->
+      <Component Id="PolicyComponent" Directory="DATAFOLDER" Guid="*">
+        <File
+          Id="PqcNetgatePolicy"
+          Name="policy.toml"
+          Source="$(var.ConfigDir)\policy.toml"
+          KeyPath="yes"
+          Permanent="yes"
+          NeverOverwrite="yes" />
+      </Component>
+
+      <!--
+        The MCP server's integrity locks and its manifest. The server checks
+        them at start-up, so a package without them cannot run in the strict
+        mode it ships in.
+      -->
+      <!--
+        The rule set and its fingerprint. The daemon checks the fingerprint
+        when it loads the rules, so a package without them runs the daemon
+        without its rules.
+      -->
+      <Component Id="RulesComponent" Directory="DATAFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesLock"
+          Name=".rules.lock"
+          Source="$(var.ConfigDir)\..\..\.rules.lock"
+          KeyPath="yes" />
+      </Component>
+      <Component Id="RuleFilesComponent" Directory="RULESFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesConnection"
+          Name="100-CONNECTION.toml"
+          Source="$(var.ConfigDir)\..\..\rules\100-CONNECTION.toml" />
+        <File
+          Id="PqcNetgateRulesKeyExchange"
+          Name="200-KEY-EXCHANGE.toml"
+          Source="$(var.ConfigDir)\..\..\rules\200-KEY-EXCHANGE.toml" />
+        <File
+          Id="PqcNetgateRulesCipher"
+          Name="300-CIPHER.toml"
+          Source="$(var.ConfigDir)\..\..\rules\300-CIPHER.toml" />
+      </Component>
+
+      <!-- Example policies. They are documentation, so an upgrade replaces them. -->
+      <Component Id="ExamplesComponent" Directory="EXAMPLESFOLDER" Guid="*">
+        <File
+          Id="ExampleAuditOnly"
+          Name="audit-only.toml"
+          Source="$(var.ConfigDir)\..\..\examples\audit-only.toml" />
+        <File
+          Id="ExampleEdrLinux"
+          Name="edr-linux.toml"
+          Source="$(var.ConfigDir)\..\..\examples\edr-linux.toml" />
+        <File
+          Id="ExampleEdrWindows"
+          Name="edr-windows.toml"
+          Source="$(var.ConfigDir)\..\..\examples\edr-windows.toml" />
+      </Component>
+
+      <!--
+        The WinDivert library and the signed driver it installs. The daemon
+        loads the library from its own directory at run time, and the library
+        finds the driver beside itself, so the two are installed together and
+        are never modified: the driver's signature is what makes Windows load
+        it.
+      -->
+      <Component Id="WinDivertComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="WinDivertDll"
+          Name="WinDivert.dll"
+          Source="$(var.WinDivertDir)\WinDivert.dll"
+          KeyPath="yes" />
+        <File
+          Id="WinDivertDriver"
+          Name="WinDivert64.sys"
+          Source="$(var.WinDivertDir)\WinDivert64.sys" />
+        <File
+          Id="WinDivertLicense"
+          Name="WinDivert-LICENSE"
+          Source="$(var.WinDivertDir)\WinDivert-LICENSE" />
+      </Component>
+
+      <Component Id="LocksComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateSchemaLock"
+          Name=".mcp-schema-lock"
+          Source="$(var.ConfigDir)\..\..\.mcp-schema-lock" />
+        <File
+          Id="PqcNetgateSafetyLock"
+          Name=".mcp-safety-annotations-lock"
+          Source="$(var.ConfigDir)\..\..\.mcp-safety-annotations-lock" />
+        <File
+          Id="PqcNetgateManifest"
+          Name="manifest.json"
+          Source="$(var.ConfigDir)\..\..\manifest.json" />
+      </Component>
+      <!-- The tray app. It is only installed when the Tray feature is asked for. -->
+      <Component Id="TrayComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateTrayExe"
+          Name="pqc-netgate-tray.exe"
+          Source="$(var.BinDir)\pqc-netgate-tray.exe"
+          KeyPath="yes">
+          <Shortcut
+            Id="PqcNetgateTrayShortcut"
+            Name="pqc-netgate"
+            Directory="ProgramMenuFolder"
+            WorkingDirectory="INSTALLFOLDER"
+            Advertise="yes" />
+        </File>
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="pqc-netgate" Level="1" AllowAbsent="no">
+      <ComponentRef Id="DaemonComponent" />
+      <ComponentRef Id="PolicyComponent" />
+      <ComponentRef Id="LocksComponent" />
+      <ComponentRef Id="RulesComponent" />
+      <ComponentRef Id="RuleFilesComponent" />
+      <ComponentRef Id="ExamplesComponent" />
+      <ComponentRef Id="WinDivertComponent" />
+    </Feature>
+
+    <!--
+      Optional, and off unless asked for:
+        msiexec /i pqc-netgate.msi ADDLOCAL=Main,Tray
+    -->
+    <Feature Id="Tray" Title="pqc-netgate tray app" Level="1000">
+      <ComponentRef Id="TrayComponent" />
+    </Feature>
+  </Package>
+</Wix>

@@ -1,0 +1,13 @@
+flowchart LR
+  App["Application"] --> Nft["nftables table inet pqc_netgate<br/>output and prerouting chains"]
+  Nft --> Fast["fastpath chain<br/>already inspected flows"]
+  Nft --> Q["netfilter queue 4200<br/>fail open flag set"]
+  Q --> D["pqc-netgate daemon"]
+  D --> V{"Verdict"}
+  V -->|"accept"| Keep["The handshake continues"]
+  V -->|"mark"| Bypass["The rest of the connection bypasses the queue"]
+  V -->|"drop"| Stop["The connection fails"]
+  Q -. "the daemon is killed, hung or slow" .-> Keep
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

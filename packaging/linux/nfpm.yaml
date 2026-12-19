@@ -1,0 +1,151 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# Package definition for pqc-netgate.
+#
+# One definition, two package formats. The daemon writes its own nftables
+# table, named pqc_netgate in the inet family, and binds one netfilter queue
+# to it, so it needs root and the two capabilities that go with it.
+#
+# Build the two packages from this file:
+#
+#   nfpm package --packager rpm --arch amd64 --target pqc-netgate.pkg .
+#   nfpm package --packager deb --arch amd64 --target pqc-netgate.pkg .
+#
+# The arm64 packages are built the same way with --arch arm64.
+name: pqc-netgate
+arch: amd64
+platform: linux
+version: 1.0.0
+release: "1"
+section: net
+priority: optional
+vendor: FractalSQL Labs
+maintainer: FractalSQL Labs <maintainers@fractalsqlabs.com>
+homepage: https://github.com/gardinerd/pqc-netgate
+license: Apache-2.0
+description: |
+  pqc-netgate is a host firewall and sensor for post-quantum cryptography.
+  It watches the outbound TLS handshakes the host makes, classifies the
+  cryptography of every flow, applies a zoned policy of audit, ratchet or
+  enforce, and exports a CycloneDX cryptographic bill of materials.
+
+  The daemon runs at the operating system boundary. It reads the handshake as
+  it crosses the network stack, it does not terminate TLS and it does not
+  install a certificate anywhere.
+
+# The daemon needs the nftables package. It also needs the nfnetlink_queue
+# kernel module, which is not named here: package managers have no portable
+# name for it, and `pqc-netgate doctor` reports when it is missing.
+depends:
+  - nftables
+
+contents:
+  # The daemon.
+  - src: ./dist/pqc-netgate
+    dst: /usr/bin/pqc-netgate
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+
+  # The account and group the MCP server runs as. The group also owns the
+  # daemon's read-only socket, so the account is created before the daemon
+  # starts.
+  - src: ./packaging/linux/pqc-netgate.sysusers
+    dst: /usr/lib/sysusers.d/pqc-netgate.conf
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+
+  # The unit that runs the MCP server for the operators who expose it over
+  # HTTP. It is not started by default.
+  - src: ./packaging/linux/pqc-netgate-mcp.service
+    dst: /etc/systemd/system/pqc-netgate-mcp.service
+    type: config
+
+  # The rule set and its fingerprint. The daemon checks the fingerprint when
+  # it loads the rules, so a package without them runs the daemon without its
+  # rules.
+  - src: ./rules/100-CONNECTION.toml
+    dst: /usr/share/pqc-netgate/rules/100-CONNECTION.toml
+    type: config
+  - src: ./rules/200-KEY-EXCHANGE.toml
+    dst: /usr/share/pqc-netgate/rules/200-KEY-EXCHANGE.toml
+    type: config
+  - src: ./rules/300-CIPHER.toml
+    dst: /usr/share/pqc-netgate/rules/300-CIPHER.toml
+    type: config
+  - src: ./.rules.lock
+    dst: /usr/share/pqc-netgate/.rules.lock
+    type: config
+
+  # Example policies. They are documentation, so an upgrade replaces them.
+  - src: ./examples/audit-only.toml
+    dst: /usr/share/pqc-netgate/examples/audit-only.toml
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: ./examples/edr-linux.toml
+    dst: /usr/share/pqc-netgate/examples/edr-linux.toml
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: ./examples/edr-windows.toml
+    dst: /usr/share/pqc-netgate/examples/edr-windows.toml
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+
+  # The MCP server's integrity locks and its manifest. The server checks
+  # them at start-up, so a package without them cannot run in the strict
+  # mode it ships in.
+  - src: ./.mcp-schema-lock
+    dst: /usr/share/pqc-netgate/.mcp-schema-lock
+    type: config
+  - src: ./.mcp-safety-annotations-lock
+    dst: /usr/share/pqc-netgate/.mcp-safety-annotations-lock
+    type: config
+  - src: ./manifest.json
+    dst: /usr/share/pqc-netgate/manifest.json
+    type: config
+
+  # The unit that starts the daemon. It is replaced on an upgrade, so that a
+  # new release brings its own hardening with it.
+  - src: ./packaging/linux/pqc-netgate.service
+    dst: /etc/systemd/system/pqc-netgate.service
+    type: config
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+
+  # The policy. It is a configuration file, and an upgrade never overwrites
+  # the one the operator has edited.
+  - src: ./packaging/policy.toml
+    dst: /etc/pqc-netgate/policy.toml
+    type: config|noreplace
+    file_info:
+      mode: 0640
+      owner: root
+      group: root
+
+  # The state directory. It holds the pinned endpoints and the event log.
+  - dst: /var/lib/pqc-netgate
+    type: dir
+    file_info:
+      mode: 0700
+      owner: root
+      group: root
+
+scripts:
+  postinstall: ./packaging/linux/postinstall.sh
+  postremove: ./packaging/linux/postremove.sh
+
+rpm:
+  group: System Environment/Daemons
+  packager: FractalSQL Labs
+  compression: xz

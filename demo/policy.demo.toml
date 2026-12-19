@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# The demo policy.
+#
+# The demo watches three things:
+#   * ordinary traffic, which is audited and never blocked;
+#   * the demo peer, which is pinned once it has negotiated a post-quantum
+#     key exchange, so that a later classical handshake to it is blocked;
+#   * a crown jewel zone, which requires a post-quantum key exchange.
+mode = "audit"
+
+[[zones]]
+name = "demo-peer"
+action = "ratchet"
+sni = ["demo.internal", "tls"]
+
+[[zones]]
+name = "crown-jewels"
+action = "enforce"
+sni = ["*.gov", "vault.internal"]

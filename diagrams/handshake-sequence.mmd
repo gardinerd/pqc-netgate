@@ -1,0 +1,32 @@
+sequenceDiagram
+  participant App as Application
+  participant OS as Kernel and netfilter queue
+  participant D as Daemon
+  participant E as Engine
+  participant P as Policy
+  participant R as Ratchet
+  participant T as Telemetry writer
+
+  App->>OS: ClientHello on TCP 443
+  OS->>D: the outbound handshake message
+  D->>E: submit the packet
+  E->>E: parse and classify the offer
+  E->>P: decide the flow
+  P-->>E: action and zone
+  E-->>D: verdict, posture, reason
+  D->>OS: accept, mark or drop
+  App->>OS: the handshake continues
+  OS->>D: the inbound ServerHello
+  D->>E: submit the packet
+  E->>E: classify the negotiated group
+  E->>P: decide the flow
+  P-->>E: action and zone
+  opt the server negotiated a post-quantum group
+    E->>R: pin the endpoint
+  end
+  E-->>D: verdict, posture, reason
+  D->>OS: accept, mark or drop
+  E->>T: write the event
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

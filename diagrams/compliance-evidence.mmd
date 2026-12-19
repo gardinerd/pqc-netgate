@@ -1,0 +1,16 @@
+flowchart LR
+  H["A TLS handshake on the wire"] --> P["Parse the handshake"]
+  P --> C["Classify the posture"]
+  C --> E["Record the event"]
+  E --> R["Report by process or by server name"]
+  E --> B["CycloneDX bill of materials"]
+  R --> S["Evidence for the inventory"]
+  B --> S
+  C --> D{"Policy zone"}
+  D -->|"audit"| E
+  D -->|"ratchet"| Pin["Pin the endpoint"]
+  D -->|"enforce"| Blk["Block the handshake"]
+  Pin --> E
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

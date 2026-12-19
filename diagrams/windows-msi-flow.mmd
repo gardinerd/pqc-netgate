@@ -1,0 +1,9 @@
+flowchart TD
+  msi["pqc-netgate.msi"] --> install["msiexec or Group Policy installs the package"]
+  install --> svc["Windows service pqc-netgate<br/>is registered and set to start automatically"]
+  svc --> run["The daemon runs with the in-memory interceptor<br/>because interception is not implemented on Windows yet"]
+  run --> report["Report, ratchet list and CBOM export<br/>reflect only what the daemon has seen"]
+  probe["pqc-netgate probe host:port"] -. "works on every host" .-> endpoint["An external endpoint"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

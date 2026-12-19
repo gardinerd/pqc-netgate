@@ -1,0 +1,435 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build and test pqc-netgate. The same gates run here as run locally by
+# build_test.sh on Linux and macOS and by build_test.ps1 on Windows, with the
+# same coverage floors.
+name: build-test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+# The workflow only reads the repository.
+permissions:
+  contents: read
+
+# A new push to a branch cancels the run that is still in flight for it.
+concurrency:
+  group: build-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.24"
+  # The fuzz target runs for a short budget so that the job finishes.
+  FUZZ_SECONDS: "30"
+  # The coverage floors the project holds itself to.
+  #   statements  83 percent of the statements
+  #   functions   80 percent of the functions
+  #   blocks      70 percent of the basic blocks
+  #
+  # Blocks are the closest thing Go has to branch coverage. The Go coverage
+  # profile is a list of basic blocks and the number of times each one ran;
+  # there is no branch counter, so the block measure approximates branch
+  # coverage and it is reported as an approximation.
+  COVERAGE_FLOOR: "83.0"
+  FUNCTION_FLOOR: "80.0"
+  BRANCH_FLOOR: "70.0"
+
+jobs:
+  gates:
+    name: gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            gate_command: ./build_test.sh --gate $GATE
+          - os: macos-15
+            gate_command: ./build_test.sh --gate $GATE
+          - os: windows-latest
+            gate_command: pwsh -NoProfile -File ./build_test.ps1 -Gate $GATE -FuzzSeconds $FUZZ_SECONDS
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      # The race detector needs a C compiler, because the race runtime is
+      # written in C. The Windows images ship one, and it is named here so
+      # that the step fails plainly when the image changes rather than
+      # leaving the race detector to fail with a message about cgo.
+      - name: Make the C compiler reachable on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for directory in "C:/mingw64/bin" "C:/msys64/mingw64/bin"; do
+            if [ -x "$directory/gcc.exe" ]; then
+              echo "$directory" >> "$GITHUB_PATH"
+              echo "the C compiler is at $directory"
+              exit 0
+            fi
+          done
+          echo "the Windows image has no C compiler in a place the race detector can use" >&2
+          exit 1
+
+      # The build gate cross compiles the daemon for every platform the
+      # project ships on, so that a source change that breaks one of them is
+      # caught here rather than at release time.
+      - name: Build the daemon, the command line and the cross platform binaries
+        shell: bash
+        env:
+          GATE: "01"
+        run: ${{ matrix.gate_command }}
+
+      - name: Check the format and run go vet
+        shell: bash
+        env:
+          GATE: "02"
+        run: ${{ matrix.gate_command }}
+
+      # The macOS interceptor reads the packet capture devices. A hosted
+      # runner is discarded after the job, so giving every user read access to
+      # them is enough for the tests that open the real devices, which skip
+      # themselves when the devices are closed to them.
+      - name: Let the tests read the capture devices on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: sudo chmod o+rw /dev/bpf*
+
+      - name: Run the unit tests with the race detector and the coverage floors
+        shell: bash
+        env:
+          GATE: "03"
+        run: ${{ matrix.gate_command }}
+
+      # The coverage profile the unit tests wrote is reported per package and
+      # as a total. The floors themselves are enforced here and by the gate
+      # above, so the report is shown even when the floors are not met.
+      - name: Report the coverage per package and in total
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          profile=dist/coverage.out
+          if [ ! -f "$profile" ]; then
+            echo "no coverage profile was written"
+            exit 0
+          fi
+
+          # The profile is copied before it is read. The test run wrote it and
+          # this step reads it, and a file that another process holds open
+          # cannot be read on Windows. The copy is made here, so the reads
+          # below all see the same file, and it is retried because the
+          # holding is brief.
+          profile=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            candidate="$(mktemp)"
+            if cp dist/coverage.out "$candidate" 2>/dev/null && [ "$(wc -l < "$candidate")" -gt 1 ]; then
+              profile="$candidate"
+              break
+            fi
+            rm -f "$candidate"
+            sleep 0.2
+          done
+          if [ -z "$profile" ]; then
+            echo "the coverage profile could not be read"
+            exit 0
+          fi
+
+          echo "statements and blocks, per package"
+          awk 'NR > 1 {
+            path = $1
+            sub(/:[^:]*$/, "", path)
+            pkg = path
+            sub(/\/[^\/]*$/, "", pkg)
+            stmts = $2 + 0
+            count = $3 + 0
+            stmts_total[pkg] += stmts
+            blocks_total[pkg]++
+            if (count > 0) {
+              stmts_covered[pkg] += stmts
+              blocks_covered[pkg]++
+            }
+            all_stmts_total += stmts
+            all_blocks_total++
+            if (count > 0) {
+              all_stmts_covered += stmts
+              all_blocks_covered++
+            }
+          } END {
+            for (pkg in stmts_total) {
+              printf "%-60s statements %6.1f%% blocks %6.1f%%\n", pkg,
+                100 * stmts_covered[pkg] / stmts_total[pkg],
+                100 * blocks_covered[pkg] / blocks_total[pkg]
+            }
+            printf "total statements %.4f%%\n", 100 * all_stmts_covered / all_stmts_total
+            printf "total blocks %.4f%%\n", 100 * all_blocks_covered / all_blocks_total
+          }' "$profile"
+
+          echo "functions, per package"
+          go tool cover -func="$profile" | awk '
+            /\.go:[0-9]+:/ {
+              path = $1
+              sub(/:[0-9]+:$/, "", path)
+              pkg = path
+              sub(/\/[^\/]*$/, "", pkg)
+              pct = $NF
+              gsub("%", "", pct)
+              funcs_total[pkg]++
+              if (pct + 0 > 0) {
+                funcs_covered[pkg]++
+              }
+              all_funcs_total++
+              if (pct + 0 > 0) {
+                all_funcs_covered++
+              }
+            }
+            END {
+              for (pkg in funcs_total) {
+                printf "%-60s functions %6.1f%%\n", pkg, 100 * funcs_covered[pkg] / funcs_total[pkg]
+              }
+              printf "total functions %.4f%%\n", 100 * all_funcs_covered / all_funcs_total
+            }'
+
+          stmt_pct="$(awk 'NR > 1 {
+            stmts_total += $2
+            if ($3 > 0) {
+              stmts_covered += $2
+            }
+          } END {
+            printf "%.4f", 100 * stmts_covered / stmts_total
+          }' "$profile")"
+          block_pct="$(awk 'NR > 1 {
+            blocks_total++
+            if ($3 > 0) {
+              blocks_covered++
+            }
+          } END {
+            printf "%.4f", 100 * blocks_covered / blocks_total
+          }' "$profile")"
+          func_pct="$(go tool cover -func="$profile" | awk '
+            /\.go:[0-9]+:/ {
+              total++
+              pct = $NF
+              gsub("%", "", pct)
+              if (pct + 0 > 0) {
+                covered++
+              }
+            }
+            END {
+              printf "%.4f", 100 * covered / total
+            }')"
+
+          echo "coverage: statements ${stmt_pct}%, functions ${func_pct}%, blocks ${block_pct}%"
+          echo "floors: statements ${COVERAGE_FLOOR}%, functions ${FUNCTION_FLOOR}%, blocks ${BRANCH_FLOOR}%"
+          failed=0
+          if awk "BEGIN { exit !(${stmt_pct} < ${COVERAGE_FLOOR}) }"; then
+            echo "the statement coverage is ${stmt_pct}%, the floor is ${COVERAGE_FLOOR}%" >&2
+            failed=1
+          fi
+          if awk "BEGIN { exit !(${func_pct} < ${FUNCTION_FLOOR}) }"; then
+            echo "the function coverage is ${func_pct}%, the floor is ${FUNCTION_FLOOR}%" >&2
+            failed=1
+          fi
+          if awk "BEGIN { exit !(${block_pct} < ${BRANCH_FLOOR}) }"; then
+            echo "the block coverage is ${block_pct}%, the floor is ${BRANCH_FLOOR}%" >&2
+            failed=1
+          fi
+          exit $failed
+
+      - name: Run the fault tolerance suite
+        shell: bash
+        env:
+          GATE: "04"
+        run: ${{ matrix.gate_command }}
+
+      - name: Fuzz the handshake parser
+        shell: bash
+        env:
+          GATE: "05"
+        run: ${{ matrix.gate_command }}
+
+      - name: Run the benchmarks
+        shell: bash
+        env:
+          GATE: "06"
+        run: ${{ matrix.gate_command }}
+
+      - name: Check the policy fixtures
+        shell: bash
+        env:
+          GATE: "07"
+        run: ${{ matrix.gate_command }}
+
+      - name: Run the end to end tests
+        shell: bash
+        env:
+          GATE: "08"
+        run: ${{ matrix.gate_command }}
+
+      # The rule set is part of the product: the shipped rules compile, their
+      # fingerprint matches the committed lock, and the operator's commands
+      # work. The gate runs on every platform, because the fingerprint is
+      # what a packaged daemon verifies at start-up.
+      - name: Check the rule set
+        shell: bash
+        env:
+          GATE: "11"
+        run: ${{ matrix.gate_command }}
+
+      # The Model Context Protocol server sits behind a build tag, and it is
+      # the code that parses untrusted input from a model. The gate runs on
+      # every platform, because the server is the way an assistant reaches
+      # the daemon.
+      - name: Check the MCP server
+        shell: bash
+        env:
+          GATE: "10"
+        run: ${{ matrix.gate_command }}
+
+  mcp:
+    name: mcp server (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-15
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Build the command with the mcp build tag
+        shell: bash
+        run: go build -tags mcp -o dist/pqc-netgate ./cmd/pqc-netgate
+
+      - name: Run the tests of the MCP server
+        shell: bash
+        run: go test -tags mcp -race ./internal/mcp/...
+
+      # The smoke client walks a session against the server, so it needs both
+      # the mcp tag and the end to end tag.
+      - name: Walk a session with the smoke client
+        shell: bash
+        run: go test -tags "mcp e2e" -race -run TestMCPSession ./tests/...
+
+      - name: Check the tool table and the committed locks
+        shell: bash
+        run: |
+          tools="$(dist/pqc-netgate mcp --list-tools | grep -c '^pqc_')"
+          if [ "$tools" -eq 0 ]; then
+            echo "the MCP server listed no tools" >&2
+            exit 1
+          fi
+          echo "the MCP server has $tools tools"
+
+          if [ -f manifest.json ]; then
+            # The manifest is checked against the server by its digest, not by
+            # the number of tools it lists.
+            ./dist/pqc-netgate mcp --verify-manifest
+            echo "the manifest matches the server"
+          fi
+
+          work="$(mktemp -d)"
+          (
+            cd "$work"
+            "$GITHUB_WORKSPACE/dist/pqc-netgate" mcp --write-schema-lock
+            "$GITHUB_WORKSPACE/dist/pqc-netgate" mcp --write-safety-annotations-lock
+          )
+          for lock in .mcp-schema-lock .mcp-safety-annotations-lock; do
+            if [ ! -f "$lock" ]; then
+              echo "no $lock is committed, so there is nothing to compare the tool table with"
+              continue
+            fi
+            if ! diff -u "$lock" "$work/$lock"; then
+              echo "$lock does not match the tool table" >&2
+              exit 1
+            fi
+            echo "$lock matches the tool table"
+          done
+
+  demo:
+    name: demo sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The sandbox checks the capabilities of the packaged unit, program
+      # attribution for other users, the read-only MCP path and the parser
+      # sandbox. It needs Docker and a Linux network namespace, so it runs on
+      # Linux only. The sandbox builds the daemon inside its own image, so
+      # nothing is needed from the host toolchain here.
+      - name: Run the sandbox smoke check
+        shell: bash
+        run: ./build_test.sh --gate 09
+
+  security:
+    name: security checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The setup action installs the toolchain and caches the build and
+      # module caches, and it works out where each of them is on the runner
+      # it is running on. A cache path written for one platform is wrong on
+      # the others, so the paths are left to the action.
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      # The three scanners are installed at pinned versions, so that every run
+      # uses the same tool.
+      - name: Install the security tools
+        shell: bash
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.22.8
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # The MCP server sits behind a build tag, and it is the code that
+      # parses untrusted input from a model and authenticates HTTP clients.
+      # It is scanned with the tag on, or it is not scanned at all.
+      - name: Run gosec
+        shell: bash
+        run: |
+          gosec -quiet -severity medium -confidence medium -fmt=text ./...
+          gosec -quiet -severity medium -confidence medium -fmt=text -tags mcp ./...
+
+      - name: Run govulncheck
+        shell: bash
+        run: |
+          govulncheck ./...
+          govulncheck -tags mcp ./...
+
+      - name: Run golangci-lint
+        shell: bash
+        run: |
+          golangci-lint run --timeout 10m ./...
+          golangci-lint run --timeout 10m --build-tags mcp ./...

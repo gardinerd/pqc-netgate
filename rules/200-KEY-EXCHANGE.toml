@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# Which key exchange groups are used, and what was offered against what was
+# agreed.
+
+[[rules]]
+id = 100110
+phase = "server_hello"
+description = "The client offered a post-quantum group and the server answered with a classical one"
+severity = "high"
+tags = ["DOWNGRADE", "KEY_EXCHANGE"]
+score = 20
+
+[rules.action]
+action = "audit"
+message = "A hybrid key exchange was offered and a classical one was agreed"
+
+[rules.match]
+posture = { equals = "PQC_OFFERED_SERVER_CLASSICAL" }
+
+[[rules]]
+id = 100120
+phase = "client_hello"
+description = "The client offered only classical cryptography"
+severity = "medium"
+tags = ["CLASSICAL", "KEY_EXCHANGE"]
+score = 10
+
+[rules.action]
+action = "audit"
+
+[rules.match]
+posture = { equals = "CLIENT_CLASSICAL_ONLY" }
+
+[[rules]]
+id = 100140
+phase = "server_hello"
+description = "The server named a key exchange group the client never offered"
+severity = "high"
+tags = ["PROTOCOL_VIOLATION", "KEY_EXCHANGE"]
+score = 40
+
+[rules.action]
+action = "audit"
+message = "The server answered with a group the client did not offer"
+
+[rules.match]
+posture = { equals = "GROUP_NOT_OFFERED" }
