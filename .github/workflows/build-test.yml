@@ -54,7 +54,7 @@ jobs:
             gate_command: pwsh -NoProfile -File ./build_test.ps1 -Gate $GATE -FuzzSeconds $FUZZ_SECONDS
     steps:
       - name: Check out the source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The setup action installs the toolchain and caches the build and
       # module caches, and it works out where each of them is on the runner
@@ -309,7 +309,7 @@ jobs:
           - macos-15
     steps:
       - name: Check out the source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The setup action installs the toolchain and caches the build and
       # module caches, and it works out where each of them is on the runner
@@ -375,7 +375,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The sandbox checks the capabilities of the packaged unit, program
       # attribution for other users, the read-only MCP path and the parser
@@ -391,7 +391,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The setup action installs the toolchain and caches the build and
       # module caches, and it works out where each of them is on the runner
