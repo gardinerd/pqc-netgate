@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+
+# Start here. Records what every program negotiates and blocks nothing.
+#
+#   pqc-netgate policy check --config audit-only.toml
+
+mode = "audit"

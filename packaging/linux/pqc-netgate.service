@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# The pqc-netgate daemon.
+#
+# The daemon watches the outbound TLS handshakes the host makes, classifies
+# the cryptography of each one and applies the zoned policy in
+# /etc/pqc-netgate/policy.toml.
+#
+# It runs as root, for two reasons. It writes its own nftables table, named
+# pqc_netgate in the inet family, and it binds one netfilter queue to that
+# table. Both are privileged operations, and both are what make the daemon a
+# sensor rather than a report.
+
+[Unit]
+Description=Post-quantum cryptography firewall and downgrade enforcer
+Documentation=https://github.com/gardinerd/pqc-netgate
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+# The netfilter queue is a kernel module. It is loaded on demand, and a
+# kernel that has it built in simply has nothing to load.
+ExecStartPre=-/sbin/modprobe nfnetlink_queue
+
+ExecStart=/usr/bin/pqc-netgate daemon run --config /etc/pqc-netgate/policy.toml --state-dir /var/lib/pqc-netgate
+Restart=always
+RestartSec=2
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# The state and the control socket get their own directories, so that the
+# read only file system below does not stop the daemon from writing them.
+StateDirectory=pqc-netgate
+StateDirectoryMode=0700
+RuntimeDirectory=pqc-netgate
+RuntimeDirectoryMode=0750
+
+# The logs go to the journal, under the name of the product.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pqc-netgate
+
+# The capabilities the daemon actually needs. It keeps the network stack, so
+# the netfilter queue and the nftables table keep working. The two SET
+# capabilities are used to start helper processes as an unprivileged user.
+#
+# CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH let the daemon read which program
+# owns a connection when that program belongs to another user, such as a
+# service that runs as its own account. Without them the connection is
+# reported as unknown and does not match a zone that names the program.
+# Removing them is safe for a host where every program runs as root, and
+# `pqc-netgate doctor` says so when they are missing.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+
+# The sandbox. The netfilter queue and the nftables table need the host's
+# network stack, so the daemon keeps the host's namespaces and interfaces.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectHostname=true
+ProtectClock=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

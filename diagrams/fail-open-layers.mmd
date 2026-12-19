@@ -1,0 +1,19 @@
+flowchart TD
+  Q["Netfilter queue 4200"] --> E{"Engine worker"}
+
+  E -->|"queue is full"| F["The daemon cannot judge the packet<br/>counter flows_shed"]
+  E -->|"no answer within the timeout"| F
+  E -->|"a worker panics"| F
+
+  F --> Z{"Is the destination in a zone<br/>with on_failure = block?"}
+  Z -->|"no (the default)"| K["The handshake continues"]
+  Z -->|"yes"| R["The packet is refused<br/>event verdict drop"]
+
+  Q -. "the daemon is stopped, killed or hangs" .-> Y{"Is the destination in a zone<br/>with on_failure = block?"}
+  Y -. "no" .-> K
+  Y -. "yes (Linux and Windows)" .-> R
+
+  T["Telemetry writer"] -. "the disk is slow and the queue is full" .-> D["The oldest event is dropped<br/>counter events_dropped"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

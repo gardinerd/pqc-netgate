@@ -1,0 +1,60 @@
+# The working notes: product requirements, technical specification, test
+# strategy and the implementation plan. They drive the work but they are not
+# part of the product, so they stay out of the repository.
+/notes/
+
+# Build output
+/dist/
+/pqc-netgate
+/pqc-netgate.exe
+/dist-*/
+/coverage.out
+/coverage.html
+*.test
+*.exe
+*.dll
+*.so
+*.dylib
+*.rpm
+*.deb
+*.msi
+*.pkg
+*.tar.gz
+*.zip
+
+# Editor and operating system noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# WinDivert drivers, fetched at build time
+*.sys
+
+# Coverage and profiler output
+*.out
+*.prof
+
+# Local scratch
+/tmp/
+/test.txt
+*.log
+
+# Local configuration and credentials
+.env
+.env.*
+
+# Dashboard front end build
+node_modules/
+
+# Python bytecode from the helper scripts, and merge leftovers
+__pycache__/
+*.pyc
+*.orig
+*.rej
+*.bak
+
+# Local assistant settings
+.claude/

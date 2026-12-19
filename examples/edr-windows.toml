@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+
+# For a Windows host that runs an EDR agent or a log forwarder.
+#
+# Servers that have used post-quantum key exchange are kept from falling back
+# to classical. The agents listed below are recorded and never refused.
+#
+# Before you use it:
+#   1. Delete the agents you do not run.
+#   2. Confirm the paths on your own hosts, including upper and lower case:
+#      pqc-netgate report --since 24h --group-by process
+#   3. pqc-netgate policy check --config edr-windows.toml
+#
+# The paths are in single quotes so that the backslashes are taken literally.
+
+mode = "ratchet"
+
+# Keep this zone first. The first zone that matches decides.
+[[zones]]
+name = "security-agents"
+action = "audit"
+process = [
+  'C:\Program Files\CrowdStrike\',                                 # CrowdStrike Falcon
+  'C:\Program Files\SentinelOne\',                                 # SentinelOne
+  'C:\Program Files\Windows Defender\',                            # Microsoft Defender
+  'C:\ProgramData\Microsoft\Windows Defender\',                    # Microsoft Defender
+  'C:\Program Files\Windows Defender Advanced Threat Protection\', # Defender for Endpoint
+  'C:\Program Files\Palo Alto Networks\Traps\',                    # Palo Alto Cortex XDR
+  'C:\Program Files\SplunkUniversalForwarder\',                    # Splunk Universal Forwarder
+  'C:\Program Files\Elastic\Endpoint\',                            # Elastic Defend
+  'C:\Program Files (x86)\ossec-agent\',                           # Wazuh
+]
+
+# Add the destinations that must be post-quantum below, then uncomment.
+# [[zones]]
+# name = "crown-jewels"
+# action = "enforce"
+# sni = ["vault.internal"]

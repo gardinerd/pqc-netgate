@@ -1,0 +1,11 @@
+flowchart TD
+  pkg["pqc-netgate.pkg"] --> job["The launchd job io.github.gardinerd.pqc-netgate<br/>starts the daemon as root at boot and restarts it"]
+  job --> D["The daemon"]
+  Net["Packets on every interface that is up"] -->|"copies, read from /dev/bpf"| D
+  D --> Judge["Reads each handshake and judges it"]
+  Judge --> Out["The report, the ratchet list and the CBOM export"]
+  Judge -.-> Free["The connection itself is never held or refused,<br/>so a downgrade is recorded as one and nothing is blocked"]
+  probe["pqc-netgate probe host:port"] -. "works on every host" .-> endpoint["An external endpoint"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

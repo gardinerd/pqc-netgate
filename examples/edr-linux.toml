@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+
+# For a Linux host that runs an EDR agent or a log forwarder.
+#
+# Servers that have used post-quantum key exchange are kept from falling back
+# to classical. The agents listed below are recorded and never refused.
+#
+# Before you use it:
+#   1. Delete the agents you do not run.
+#   2. Confirm the paths on your own hosts, including upper and lower case:
+#      sudo pqc-netgate report --since 24h --group-by process
+#   3. pqc-netgate policy check --config edr-linux.toml
+
+mode = "ratchet"
+
+# Keep this zone first. The first zone that matches decides.
+[[zones]]
+name = "security-agents"
+action = "audit"
+process = [
+  "/opt/CrowdStrike/",         # CrowdStrike Falcon
+  "/opt/sentinelone/",         # SentinelOne
+  "/opt/microsoft/mdatp/",     # Microsoft Defender for Endpoint
+  "/opt/traps/",               # Palo Alto Cortex XDR
+  "/opt/splunkforwarder/",     # Splunk Universal Forwarder
+  "/opt/elastic/endpoint/",    # Elastic Defend
+  "/var/ossec/",               # Wazuh
+]
+
+# Add the destinations that must be post-quantum below, then uncomment.
+# [[zones]]
+# name = "crown-jewels"
+# action = "enforce"
+# sni = ["vault.internal"]

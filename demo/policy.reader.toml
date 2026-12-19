@@ -1,0 +1,5 @@
+# Enforce mode, with members of one group allowed to read what the daemon sees.
+mode = "enforce"
+
+[dashboard]
+read_group = "users"

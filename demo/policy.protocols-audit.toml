@@ -1,0 +1,16 @@
+# Audit mode, with refusing turned on anyway for SSH and the STARTTLS protocols.
+mode = "audit"
+ports = [443, 8443, 853]
+
+[protocols.ssh]
+block = true
+
+[protocols.smtp]
+ports = [25]
+block = true
+
+[protocols.imap]
+block = true
+
+[protocols.postgres]
+block = true

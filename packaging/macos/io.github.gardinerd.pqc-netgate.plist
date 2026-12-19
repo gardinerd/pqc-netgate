@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+SPDX-FileCopyrightText: 2026 Daniel Gardiner
+SPDX-License-Identifier: Apache-2.0
+-->
+<!--
+  The launchd job for pqc-netgate.
+
+  It is a system launch daemon, so it runs at boot before anyone logs in, and
+  it runs as root, which is what the control socket at
+  /run/pqc-netgate/control.sock needs.
+
+  The daemon reads the policy, keeps its pinned endpoints and its event log
+  under the state directory, and writes its output to
+  /var/log/pqc-netgate.log.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.gardinerd.pqc-netgate</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/pqc-netgate</string>
+    <string>daemon</string>
+    <string>run</string>
+    <string>--config</string>
+    <string>/etc/pqc-netgate/policy.toml</string>
+    <string>--state-dir</string>
+    <string>/var/lib/pqc-netgate</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>WorkingDirectory</key>
+  <string>/</string>
+  <key>StandardOutPath</key>
+  <string>/var/log/pqc-netgate.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/log/pqc-netgate.log</string>
+</dict>
+</plist>

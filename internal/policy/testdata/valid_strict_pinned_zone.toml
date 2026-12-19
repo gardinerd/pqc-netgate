@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# A ratchet zone that holds the addresses of its ranges that have a pin.
+mode = "ratchet"
+
+[[zones]]
+name = "partners"
+action = "ratchet"
+cidrs = ["198.51.100.0/24"]
+on_failure = "block"

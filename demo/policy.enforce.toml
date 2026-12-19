@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# Used by the demo to check what enforce mode does on a real kernel.
+mode = "enforce"

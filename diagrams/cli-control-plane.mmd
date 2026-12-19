@@ -1,0 +1,10 @@
+flowchart LR
+  Op["The operator runs a command"] --> Cli["The pqc-netgate command line"]
+  Cli -->|"one JSON object"| Sock["The control socket<br/>a local file, private to its owner"]
+  Sock --> D["The running daemon"]
+  D -->|"one JSON object"| Sock
+  Sock --> Cli
+  Cli --> Out["The answer is printed"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

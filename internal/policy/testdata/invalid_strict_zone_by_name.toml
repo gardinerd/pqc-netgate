@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# A strict zone has to match by address alone.
+[[zones]]
+name = "payments"
+action = "enforce"
+sni = ["payments.example"]
+on_failure = "block"

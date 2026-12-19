@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# The policy the packages install.
+#
+# The daemon starts in audit mode: it watches and records, and it blocks
+# nothing. Move to ratchet or enforce once the report shows what the host
+# actually does.
+
+mode = "audit"
+
+# The members of this group may read what the daemon has seen, through a
+# read-only socket that cannot change anything. The MCP service runs as a
+# member. Add your own account to it to use the dashboard without sudo.
+[dashboard]
+read_group = "pqc-netgate"

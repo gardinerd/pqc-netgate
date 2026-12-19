@@ -1,0 +1,9 @@
+flowchart LR
+  Client["MCP client<br/>Claude Desktop, Claude Code, Cursor"] -->|"JSON-RPC 2.0<br/>stdio or POST /mcp"| Server["pqc-netgate mcp"]
+  Server -->|"control.Request over the Unix socket"| Ctl["The daemon's control plane"]
+  Ctl --> Daemon["The running daemon"]
+  Daemon --> Mode["Mode, policy, ratchet, report, CBOM"]
+  Server -. "the probe, the policy check and the doctor<br/>do not need a daemon" .-> Local["Run in the server process"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

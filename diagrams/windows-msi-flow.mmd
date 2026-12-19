@@ -1,0 +1,13 @@
+flowchart TD
+  msi["pqc-netgate-1.0.0-x64.msi"] --> files["The install folder under Program Files<br/>the daemon, the tray icon and the WinDivert driver"]
+  msi --> path["The install folder joins the system PATH"]
+  msi --> svc["The pqc-netgate service<br/>starts with the machine and restarts if it stops"]
+  msi --> pol["policy.toml under ProgramData<br/>kept when the package is upgraded or removed"]
+  msi --> run["The tray icon starts when a user signs in"]
+  svc --> daemon["The daemon reads every handshake<br/>and refuses one where the policy says to"]
+  daemon -->|"the read-only socket<br/>open to the Users group on Windows 10 and 11,<br/>closed on Windows Server"| tray["The tray icon<br/>runs as the signed-in user"]
+  run --> tray
+  tray --> view["The dashboard in a window<br/>and a notice when a connection is refused"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

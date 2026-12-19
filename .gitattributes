@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# Text files are checked out with LF on every platform. On Windows the default
+# is CRLF, which gofmt reports as unformatted and which breaks the shell
+# scripts and the digests of files the product locks.
+* text=auto eol=lf
+
+# Binary files are left as they are.
+*.png binary
+*.jpg binary
+*.ico binary
+*.sys binary
+*.dll binary
+*.exe binary
+*.msi binary
+*.pkg binary
+*.zip binary
+*.gz binary
+*.rpm binary
+*.deb binary

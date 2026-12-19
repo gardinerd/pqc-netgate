@@ -1,0 +1,15 @@
+flowchart LR
+  app["Application opens a TLS connection"] --> nft["nftables table inet pqc_netgate<br/>output and prerouting chains"]
+  nft --> q["netfilter queue 4200<br/>bound with the fail open flag"]
+  nft -->|"a zone that fails closed"| sq["netfilter queue 4201<br/>bound without it"]
+  q --> d["pqc-netgate daemon"]
+  sq --> d
+  d --> e["Policy engine<br/>audit, ratchet or enforce"]
+  e --> v{"Verdict"}
+  v -->|"accept"| keep["The handshake continues"]
+  v -->|"drop"| stop["The handshake is blocked"]
+  q -. "the daemon is stopped or too slow" .-> keep
+  sq -. "the daemon is killed, hung or too slow" .-> held["The connection does not complete"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

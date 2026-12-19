@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# CodeQL over the daemon, the command line and the workflows themselves. The
+# analysis runs on every push and pull request to main, and once a week on
+# its own, so a finding in a dependency surfaces without a change here.
+#
+# Go is analysed with build-mode none: the Go extractor reads the source
+# directly and does not need the project to be compiled first.
+#
+# The actions are pinned by commit: a tag can be moved, a commit cannot.
+#
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '37 3 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.26"
+
+jobs:
+  analyze:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: manual
+          - language: actions
+            build-mode: none
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      # The Go analysis watches the build, so the toolchain is installed and
+      # the code is built below. The workflow files need no build.
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d  # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # The MCP server sits behind a build tag, so the build runs with it on
+      # as well as off, and the analysis sees both.
+      - name: Build the code
+        if: matrix.language == 'go'
+        shell: bash
+        run: |
+          go build ./...
+          go build -tags mcp ./...
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d  # v4
+        with:
+          category: "/language:${{ matrix.language }}"

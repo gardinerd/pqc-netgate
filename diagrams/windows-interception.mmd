@@ -1,0 +1,16 @@
+flowchart LR
+  App["An application opens a TLS connection"] -->|"a connection to a zone that fails closed"| Wfp["Windows Filtering Platform<br/>a persistent block, and a permit that<br/>belongs to the daemon's session"]
+  Wfp -->|"the daemon is running"| Drv
+  Wfp -. "the daemon is gone" .-> Refused["The connection is refused"]
+  App --> Drv["The WinDivert driver"]
+  Drv -->|"a copy of every packet of the connection"| Read["The reading handle"]
+  Drv -->|"only the segment that opens a hello,<br/>held until the policy has decided"| Hold["The holding handle"]
+  Read --> D["The pqc-netgate service<br/>puts the handshake together and judges it"]
+  Hold --> D
+  D --> V{"Verdict"}
+  V -->|"accept"| Go["The segment goes on its way"]
+  V -->|"drop"| Rst["The segment is discarded<br/>and the program gets a TCP reset"]
+  Hold -. "held for more than a second,<br/>or the service stops" .-> Go
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

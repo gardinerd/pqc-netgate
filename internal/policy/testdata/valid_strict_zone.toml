@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# A zone that refuses a connection the daemon cannot judge.
+mode = "audit"
+
+[[zones]]
+name = "payments"
+action = "enforce"
+cidrs = ["203.0.113.0/24", "2001:db8::/48"]
+on_failure = "block"

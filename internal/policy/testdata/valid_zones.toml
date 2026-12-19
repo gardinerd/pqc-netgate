@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+mode = "audit"
+
+[[zones]]
+name = "gov-and-internal"
+action = "enforce"
+cidrs = ["10.0.0.0/8", "172.16.0.0/12"]
+sni = ["*.gov", "*.mil"]
+
+[[zones]]
+name = "public-saas"
+action = "ratchet"
+sni = ["*"]

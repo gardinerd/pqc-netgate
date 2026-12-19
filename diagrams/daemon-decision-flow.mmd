@@ -1,0 +1,14 @@
+flowchart LR
+  App["An application opens a TLS connection"] --> Net["The operating system boundary"]
+  Net --> Parse["The daemon reads the handshake"]
+  Parse --> Posture["The handshake is given a posture"]
+  Posture --> Zone["The policy zones are matched"]
+  Zone -->|"audit"| Log["The flow is recorded and allowed"]
+  Zone -->|"ratchet"| Pin["The endpoint is pinned if it offered post-quantum"]
+  Zone -->|"enforce"| Verdict["The handshake is allowed or blocked"]
+  Verdict --> App
+  Log --> Report["The report and the bill of materials"]
+  Pin --> Report
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0

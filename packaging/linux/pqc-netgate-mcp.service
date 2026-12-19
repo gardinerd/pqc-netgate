@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# The MCP server, for the operators who expose it over HTTP.
+#
+# The server with the standard transport is normally started by the client
+# that speaks to it, so it needs no unit of its own. The HTTP transport is a
+# long running service, and this is that service.
+#
+# The server refuses the tools that change the daemon unless the operator
+# allows them, so the unit does not have to.
+
+[Unit]
+Description=Post-quantum cryptography agent interface
+Documentation=https://github.com/gardinerd/pqc-netgate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pqc-netgate
+Group=pqc-netgate
+
+# The lock files are read at start-up and checked against the tool table, so
+# the server refuses to run with a surface it cannot account for.
+Environment=PQC_MCP_LOCK_DIR=/usr/share/pqc-netgate
+# The read-only socket answers the questions the server asks and refuses every
+# command that changes the daemon, so this service cannot change it even if
+# PQC_MCP_READ_ONLY is turned off.
+Environment=PQC_MCP_CONTROL_SOCKET=/run/pqc-netgate/read.sock
+ExecStart=/usr/bin/pqc-netgate mcp --http 127.0.0.1:8765
+
+Restart=always
+RestartSec=2
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+# The server needs to read the daemon's read-only socket and nothing else.
+
+[Install]
+WantedBy=multi-user.target

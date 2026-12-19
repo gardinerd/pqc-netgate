@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+mode = "audit"
+nonsense = true

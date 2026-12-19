@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+# The policy the Windows package installs.
+#
+# The daemon starts in audit mode: it watches and records, and it blocks
+# nothing. Move to ratchet or enforce once the report shows what the host
+# actually does.
+
+mode = "audit"
+
+# The members of this group may read what the daemon has seen, through a
+# read-only socket that cannot change anything. The tray icon and the
+# dashboard use it, so a user does not need administrator rights to look.
+#
+# S-1-5-32-545 is the Users group, by its identifier, which is the same on
+# every installation whatever the language. That lets every account on the
+# computer see which hosts every other account connects to, which suits a
+# computer one person uses. The installer closes the socket on Windows Server.
+# To limit it, name a group of your own and put the people who may look in it,
+# or close it with: pqc-netgate policy readers --group none
+[dashboard]
+read_group = "S-1-5-32-545"

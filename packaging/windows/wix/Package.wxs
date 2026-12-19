@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Daniel Gardiner
+SPDX-License-Identifier: Apache-2.0
+-->
+<!--
+  The Windows package for pqc-netgate.
+
+  It installs the daemon under Program Files, registers it as a service that
+  starts with the machine, places the policy under ProgramData, puts the
+  install folder on the PATH, and installs the tray icon, which starts when a
+  user signs in.
+
+  The package is built for 64 bit x86, the one architecture the WinDivert
+  driver is published for:
+
+    wix build -arch x64 -ext WixToolset.Util.wixext -o pqc-netgate-x64.msi Package.wxs
+
+  The binary and the policy are staged next to this file. The paths they come
+  from can be changed at build time with -dBinDir= and -dConfigDir=.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <?define BinDir = "." ?>
+  <?define RepoDir = "..\..\.." ?>
+  <?define ConfigDir = ".." ?>
+  <?define WinDivertDir = "..\windivert" ?>
+
+  <Package
+    Name="pqc-netgate"
+    Manufacturer="gardinerd"
+    Version="1.0.0"
+    UpgradeCode="{EB27F4DD-5000-4ED8-92D4-ED1BF11748E3}"
+    Language="1033"
+    Compressed="yes"
+    InstallerVersion="500"
+    Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of pqc-netgate is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPCOMMENTS" Value="Post-quantum cryptography firewall, downgrade enforcer and CBOM sensor." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="pqc-netgate" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="pqc-netgate">
+        <Directory Id="RULESFOLDER" Name="rules" />
+        <Directory Id="EXAMPLESFOLDER" Name="examples" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductComponents">
+      <!--
+        The daemon and the service registration. The service runs the daemon
+        in the foreground, with the policy and the state under ProgramData.
+        The daemon creates the state directory itself when it starts.
+      -->
+      <Component Id="DaemonComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateExe"
+          Name="pqc-netgate.exe"
+          Source="$(var.BinDir)\pqc-netgate.exe"
+          KeyPath="yes" />
+        <ServiceInstall
+          Id="PqcNetgateServiceInstall"
+          Name="pqc-netgate"
+          DisplayName="pqc-netgate"
+          Description="Post-quantum cryptography firewall, downgrade enforcer and CBOM sensor"
+          Type="ownProcess"
+          Start="auto"
+          Account="LocalSystem"
+          ErrorControl="normal"
+          Vital="yes"
+          Arguments="daemon run --config &quot;C:\ProgramData\pqc-netgate\policy.toml&quot; --state-dir &quot;C:\ProgramData\pqc-netgate\state&quot;">
+          <util:ServiceConfig
+            FirstFailureActionType="restart"
+            SecondFailureActionType="restart"
+            ThirdFailureActionType="restart"
+            RestartServiceDelayInSeconds="5"
+            ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl
+          Id="PqcNetgateServiceControl"
+          Name="pqc-netgate"
+          Start="install"
+          Stop="both"
+          Remove="uninstall"
+          Wait="yes" />
+        <!-- The folder joins the PATH, so the command works from any prompt. -->
+        <Environment
+          Id="PqcNetgatePath"
+          Name="PATH"
+          Value="[INSTALLFOLDER]"
+          Action="set"
+          Part="last"
+          System="yes" />
+      </Component>
+
+      <!--
+        The policy. It stays behind when the package is removed, and an
+        upgrade never overwrites the one the operator has edited.
+      -->
+      <Component Id="PolicyComponent" Directory="DATAFOLDER" Guid="*" Permanent="yes" NeverOverwrite="yes">
+        <File
+          Id="PqcNetgatePolicy"
+          Name="policy.toml"
+          Source="$(var.ConfigDir)\policy.toml"
+          KeyPath="yes" />
+      </Component>
+
+      <!--
+        The MCP server's integrity locks and its manifest. The server checks
+        them at start-up, so a package without them cannot run in the strict
+        mode it ships in.
+      -->
+      <!--
+        The rule set and its fingerprint. The daemon checks the fingerprint
+        when it loads the rules, so a package without them runs the daemon
+        without its rules.
+      -->
+      <Component Id="RulesComponent" Directory="DATAFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesLock"
+          Name=".rules.lock"
+          Source="$(var.RepoDir)\.rules.lock"
+          KeyPath="yes" />
+      </Component>
+      <Component Id="PqcNetgateRulesConnectionComponent" Directory="RULESFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesConnection"
+          Name="100-CONNECTION.toml"
+          Source="$(var.RepoDir)\rules\100-CONNECTION.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="PqcNetgateRulesKeyExchangeComponent" Directory="RULESFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesKeyExchange"
+          Name="200-KEY-EXCHANGE.toml"
+          Source="$(var.RepoDir)\rules\200-KEY-EXCHANGE.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="PqcNetgateRulesCipherComponent" Directory="RULESFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateRulesCipher"
+          Name="300-CIPHER.toml"
+          Source="$(var.RepoDir)\rules\300-CIPHER.toml" KeyPath="yes" />
+      </Component>
+
+      <!-- Example policies. They are documentation, so an upgrade replaces them. -->
+      <Component Id="ExampleAuditOnlyComponent" Directory="EXAMPLESFOLDER" Guid="*">
+        <File
+          Id="ExampleAuditOnly"
+          Name="audit-only.toml"
+          Source="$(var.RepoDir)\examples\audit-only.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="ExampleEdrLinuxComponent" Directory="EXAMPLESFOLDER" Guid="*">
+        <File
+          Id="ExampleEdrLinux"
+          Name="edr-linux.toml"
+          Source="$(var.RepoDir)\examples\edr-linux.toml" KeyPath="yes" />
+      </Component>
+      <Component Id="ExampleEdrWindowsComponent" Directory="EXAMPLESFOLDER" Guid="*">
+        <File
+          Id="ExampleEdrWindows"
+          Name="edr-windows.toml"
+          Source="$(var.RepoDir)\examples\edr-windows.toml" KeyPath="yes" />
+      </Component>
+
+      <!--
+        The WinDivert library and the signed driver it installs. The daemon
+        loads the library from its own directory at run time, and the library
+        finds the driver beside itself, so the two are installed together and
+        are never modified: the driver's signature is what makes Windows load
+        it.
+      -->
+      <Component Id="WinDivertDllComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="WinDivertDll"
+          Name="WinDivert.dll"
+          Source="$(var.WinDivertDir)\WinDivert.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="WinDivertDriverComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="WinDivertDriver"
+          Name="WinDivert64.sys"
+          Source="$(var.WinDivertDir)\WinDivert64.sys" KeyPath="yes" />
+      </Component>
+      <Component Id="WinDivertLicenseComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="WinDivertLicense"
+          Name="WinDivert-LICENSE"
+          Source="$(var.WinDivertDir)\WinDivert-LICENSE" KeyPath="yes" />
+      </Component>
+
+      <Component Id="PqcNetgateSchemaLockComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateSchemaLock"
+          Name=".mcp-schema-lock"
+          Source="$(var.RepoDir)\.mcp-schema-lock" KeyPath="yes" />
+      </Component>
+      <Component Id="PqcNetgateSafetyLockComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateSafetyLock"
+          Name=".mcp-safety-annotations-lock"
+          Source="$(var.RepoDir)\.mcp-safety-annotations-lock" KeyPath="yes" />
+      </Component>
+      <!--
+        The licence of the product and the licences of the software it is built
+        from. They travel with every copy.
+      -->
+      <Component Id="LicenseComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File Id="LicenseFile" Name="LICENSE" Source="$(var.RepoDir)\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyNoticesComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File Id="ThirdPartyNoticesFile" Name="THIRD-PARTY-NOTICES.md" Source="$(var.RepoDir)\THIRD-PARTY-NOTICES.md" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyLicensesComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File Id="ThirdPartyLicensesFile" Name="THIRD-PARTY-LICENSES.txt" Source="$(var.RepoDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="PqcNetgateManifestComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateManifest"
+          Name="manifest.json"
+          Source="$(var.RepoDir)\manifest.json" KeyPath="yes" />
+      </Component>
+      <!--
+        The tray icon. A service has no desktop to show an icon on, so the icon
+        is a program of its own that runs for the signed-in user, started at
+        sign-in by the Run key below and from the Start menu. It only reads
+        from the daemon, through the read-only socket.
+      -->
+      <Component Id="TrayComponent" Directory="INSTALLFOLDER" Guid="*">
+        <File
+          Id="PqcNetgateTrayExe"
+          Name="pqc-netgate-tray.exe"
+          Source="$(var.BinDir)\pqc-netgate-tray.exe"
+          KeyPath="yes">
+          <Shortcut
+            Id="PqcNetgateTrayShortcut"
+            Name="pqc-netgate"
+            Directory="ProgramMenuFolder"
+            WorkingDirectory="INSTALLFOLDER"
+            Advertise="yes" />
+        </File>
+        <RegistryValue
+          Root="HKLM"
+          Key="Software\Microsoft\Windows\CurrentVersion\Run"
+          Name="pqc-netgate"
+          Type="string"
+          Value="&quot;[INSTALLFOLDER]pqc-netgate-tray.exe&quot;" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="pqc-netgate" Level="1" AllowAbsent="no">
+      <ComponentRef Id="DaemonComponent" />
+      <ComponentRef Id="PolicyComponent" />
+      <ComponentRef Id="PqcNetgateSchemaLockComponent" />
+      <ComponentRef Id="PqcNetgateSafetyLockComponent" />
+      <ComponentRef Id="PqcNetgateManifestComponent" />
+      <ComponentRef Id="LicenseComponent" />
+      <ComponentRef Id="ThirdPartyNoticesComponent" />
+      <ComponentRef Id="ThirdPartyLicensesComponent" />
+      <ComponentRef Id="RulesComponent" />
+      <ComponentRef Id="PqcNetgateRulesConnectionComponent" />
+      <ComponentRef Id="PqcNetgateRulesKeyExchangeComponent" />
+      <ComponentRef Id="PqcNetgateRulesCipherComponent" />
+      <ComponentRef Id="ExampleAuditOnlyComponent" />
+      <ComponentRef Id="ExampleEdrLinuxComponent" />
+      <ComponentRef Id="ExampleEdrWindowsComponent" />
+      <ComponentRef Id="WinDivertDllComponent" />
+      <ComponentRef Id="WinDivertDriverComponent" />
+      <ComponentRef Id="WinDivertLicenseComponent" />
+    </Feature>
+
+    <!--
+      On by default. A computer that should have the daemon and no icon is
+      installed with:
+        msiexec /i pqc-netgate.msi ADDLOCAL=Main
+    -->
+    <Feature Id="Tray" Title="pqc-netgate tray icon" Level="1">
+      <ComponentRef Id="TrayComponent" />
+    </Feature>
+
+    <!-- An upgrade or a removal closes the icon first, because it holds the file. -->
+    <util:CloseApplication
+      Id="CloseTray"
+      Target="pqc-netgate-tray.exe"
+      CloseMessage="no"
+      EndSessionMessage="no"
+      RebootPrompt="no"
+      TerminateProcess="1" />
+
+    <!--
+      An install with the full interface starts the icon for the person who
+      ran it. A silent install, which may run as the system account with
+      nobody signed in, does not. The icon opens only one copy of itself.
+    -->
+    <CustomAction
+      Id="StartTray"
+      Directory="INSTALLFOLDER"
+      ExeCommand="&quot;[INSTALLFOLDER]pqc-netgate-tray.exe&quot;"
+      Return="asyncNoWait"
+      Execute="immediate" />
+    <!--
+      A policy installed by an earlier package names a group for the read-only
+      socket that does not exist on Windows. The policy of an upgraded
+      computer is kept, so this repairs that one line, and changes nothing
+      else. A failure here does not stop the install.
+    -->
+    <CustomAction
+      Id="RepairPolicy"
+      FileRef="PqcNetgateExe"
+      ExeCommand="policy migrate --config &quot;C:\ProgramData\pqc-netgate\policy.toml&quot;"
+      Execute="deferred"
+      Impersonate="no"
+      Return="ignore" />
+    <!--
+      A daemon that stops, or is killed, leaves the filters of a zone that fails
+      closed in the filtering platform, and those addresses stay closed. Removing
+      the program removes them, so that nothing is left behind to refuse a
+      connection with no program there to open it. An upgrade does not: the zone
+      stays closed while the old version is replaced, and the new daemon takes
+      the filters over when it starts. The service has stopped by then, and a
+      failure here does not stop the removal.
+    -->
+    <CustomAction
+      Id="ReleaseFilters"
+      FileRef="PqcNetgateExe"
+      ExeCommand="release --force"
+      Execute="deferred"
+      Impersonate="no"
+      Return="ignore" />
+    <!--
+      Who may read what the daemon has seen. The policy the package installs opens
+      the read-only socket to the Users group, which is right for a computer one
+      person uses and wrong for one that several people share, because every
+      account can then see which hosts every other account connects to. On
+      Windows Server and on a domain controller the first install closes the
+      socket, and the dashboard is read from an elevated prompt. Whoever installs
+      can choose instead with READERS on the command line: a group name, a
+      security identifier or none. An upgrade keeps the policy it finds, and so
+      does a first install that finds the policy of an earlier one: the server
+      default applies only while the policy still names the Users group, and it
+      runs before the repair that moves an old group name to the Users group.
+    -->
+    <CustomAction
+      Id="ChooseReaders"
+      FileRef="PqcNetgateExe"
+      ExeCommand="policy readers --config &quot;C:\ProgramData\pqc-netgate\policy.toml&quot; --group &quot;[READERS]&quot;"
+      Execute="deferred"
+      Impersonate="no"
+      Return="ignore" />
+    <CustomAction
+      Id="CloseReadersOnServers"
+      FileRef="PqcNetgateExe"
+      ExeCommand="policy readers --config &quot;C:\ProgramData\pqc-netgate\policy.toml&quot; --group none --only-if S-1-5-32-545"
+      Execute="deferred"
+      Impersonate="no"
+      Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="ChooseReaders" Before="StartServices" Condition="READERS&lt;&gt;&quot;&quot; AND NOT REMOVE" />
+      <Custom Action="CloseReadersOnServers" Before="RepairPolicy" Condition="READERS=&quot;&quot; AND NOT Installed AND MsiNTProductType&lt;&gt;1" />
+      <Custom Action="ReleaseFilters" After="StopServices" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RepairPolicy" Before="StartServices" Condition="NOT REMOVE" />
+      <Custom Action="StartTray" After="InstallFinalize" Condition="UILevel &gt;= 4 AND NOT Installed AND &amp;Tray=3" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

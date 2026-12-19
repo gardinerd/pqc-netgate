@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+version: "2"
+linters:
+  exclusions:
+    paths:
+      - demo
+    rules:
+      # Closing a handle that was only read, and setting a deadline on a
+      # connection that is about to be dropped, have nothing to recover from.
+      # Every other ignored error is reported.
+      - linters: [errcheck]
+        text: "Error return value of `[^`]*\\.(Close|SetDeadline|SetReadDeadline|SetWriteDeadline)` is not checked"
+  settings:
+    staticcheck:
+      # The style suggestions are left to the author. The checks that find
+      # bugs stay on.
+      checks: ["all", "-QF*", "-ST*"]

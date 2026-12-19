@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Daniel Gardiner
+# SPDX-License-Identifier: Apache-2.0
+#
+# The account the MCP server runs as, and the group that may use the daemon's
+# read-only socket. It has no login and no home directory.
+u pqc-netgate - "pqc-netgate agent interface" /nonexistent /usr/sbin/nologin

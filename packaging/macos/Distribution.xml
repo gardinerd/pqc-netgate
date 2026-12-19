@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!--
+  The macOS distribution for pqc-netgate.
+
+  The distribution carries one component package, which installs the daemon,
+  the policy and the launchd job, and which loads the job so that the daemon
+  starts with the installation. The component package is built from the
+  payload tree and the scripts tree, with the identifier
+  io.github.gardinerd.pqc-netgate.component and the version 1.0.0, and this
+  distribution is then built around it, with the package path set to the
+  directory that holds it.
+
+  The component package installs:
+
+    /usr/local/bin/pqc-netgate
+    /etc/pqc-netgate/policy.toml
+    /var/lib/pqc-netgate
+    /Library/LaunchDaemons/io.github.gardinerd.pqc-netgate.plist
+
+  The package is universal, and it installs on macOS 15 and later.
+-->
+<installer-gui-script minSpecVersion="2">
+    <title>pqc-netgate</title>
+    <organization>gardinerd</organization>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="15.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="io.github.gardinerd.pqc-netgate"/>
+    </choices-outline>
+    <choice id="io.github.gardinerd.pqc-netgate" title="pqc-netgate" visible="false">
+        <pkg-ref id="io.github.gardinerd.pqc-netgate.component"/>
+    </choice>
+    <pkg-ref id="io.github.gardinerd.pqc-netgate.component" version="1.0.0" onConclusion="none">component.pkg</pkg-ref>
+</installer-gui-script>

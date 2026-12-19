@@ -1,0 +1,9 @@
+flowchart TD
+  p0["Phase 0<br/>Run the Docker sandbox on a workstation"] --> p1["Phase 1<br/>One host, mode audit"]
+  p1 --> p2["Phase 2<br/>The same host, mode ratchet"]
+  p2 --> p3["Phase 3<br/>The same host, a crown jewel zone in enforce"]
+  p3 --> p4["Phase 4<br/>Cohorts by role: servers, then endpoints, then the rest"]
+  p4 --> p5["Phase 5<br/>Every host on enforce in its own zones"]
+
+%% SPDX-FileCopyrightText: 2026 Daniel Gardiner
+%% SPDX-License-Identifier: Apache-2.0
